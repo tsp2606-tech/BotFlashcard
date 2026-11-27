@@ -1,0 +1,651 @@
+{
+  "name": "02 — Nhắc ôn và báo cáo (chưa kích hoạt)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 0 20 * * *"
+            }
+          ]
+        }
+      },
+      "id": "node-001",
+      "name": "Daily 20h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const headers = [\"row_key\",\"lesson_id\",\"chat_id\",\"status\",\"created_at\",\"kind\",\"title\",\"content_json\",\"source_text\",\"source_kind\",\"needs_review\",\"card_count\",\"message_id\",\"offset_days\",\"due_at\",\"event_id\",\"sent_at\",\"reviewed_count\",\"wrong_count\",\"reviewed_at\",\"period_start\",\"period_end\",\"telegram_message_id\"];\n\nconst config={\n  \"liveEnabled\": false,\n  \"allowedChatIds\": [],\n  \"spreadsheetId\": \"REPLACE_SPREADSHEET_ID\",\n  \"calendarId\": \"REPLACE_CALENDAR_ID\",\n  \"reviewWorkflowId\": \"REPLACE_REVIEW_WORKFLOW_ID\",\n  \"claudeModel\": \"REPLACE_CLAUDE_MODEL_ID\",\n  \"whisperModel\": \"whisper-1\",\n  \"promptVersion\": \"integration-draft-v1\",\n  \"maxAudioBytes\": 19000000,\n  \"maxVisualBytes\": 4500000,\n  \"maxSourceChars\": 24000,\n  \"maxOutputTokens\": 7000\n}; if(!config.liveEnabled) throw new Error('Chưa cho phép lịch chạy.'); return [{json:{config,now:new Date().toISOString()}}];"
+      },
+      "id": "node-002",
+      "name": "Reminder config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Reminder config').first().json.config.spreadsheetId }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Lessons",
+          "mode": "name"
+        },
+        "options": {
+          "returnFirstMatch": false
+        }
+      },
+      "id": "node-003",
+      "name": "Reminder Lessons",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        560,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Reminder config').first().json.config.spreadsheetId }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Schedule",
+          "mode": "name"
+        },
+        "options": {
+          "returnFirstMatch": false
+        }
+      },
+      "id": "node-004",
+      "name": "Reminder Schedule",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        840,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Reminder config').first().json.config.spreadsheetId }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Reviews",
+          "mode": "name"
+        },
+        "options": {
+          "returnFirstMatch": false
+        }
+      },
+      "id": "node-005",
+      "name": "Reminder Reviews",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1120,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Reminder config').first().json.config.spreadsheetId }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Deliveries",
+          "mode": "name"
+        },
+        "options": {
+          "returnFirstMatch": false
+        }
+      },
+      "id": "node-006",
+      "name": "Reminder Deliveries",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1400,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const headers = [\"row_key\",\"lesson_id\",\"chat_id\",\"status\",\"created_at\",\"kind\",\"title\",\"content_json\",\"source_text\",\"source_kind\",\"needs_review\",\"card_count\",\"message_id\",\"offset_days\",\"due_at\",\"event_id\",\"sent_at\",\"reviewed_count\",\"wrong_count\",\"reviewed_at\",\"period_start\",\"period_end\",\"telegram_message_id\"];\nfunction html(text) {\n  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n}\nfunction notifications(config, lessons, schedules, reviews, deliveries, nowIso) {\n  if (!config.liveEnabled) throw new Error('Chế độ an toàn: chưa cho phép nhắc lịch.');\n  const now = Date.parse(nowIso);\n  if (!Number.isFinite(now)) throw new Error('Thời gian không hợp lệ.');\n  const local = new Date(now + 7 * 3600000);\n  const localDate = local.toISOString().slice(0, 10);\n  const unique = (rows) => [...new Map(rows.filter((r) => r.row_key).map((r) => [r.row_key, r])).values()];\n  const safeLessons = unique(lessons).filter((l) => l.status === 'complete' && config.allowedChatIds.includes(String(l.chat_id)));\n  const lessonMap = new Map(safeLessons.map((l) => [l.lesson_id, l]));\n  const safeReviews = unique(reviews).filter((r) => {\n    const l = lessonMap.get(r.lesson_id);\n    return l && String(l.chat_id) === String(r.chat_id) && r.status === 'self_reported' && Number.isInteger(Number(r.reviewed_count)) && Number(r.reviewed_count) > 0 && Number(r.reviewed_count) <= Number(l.card_count) && Number.isInteger(Number(r.wrong_count)) && Number(r.wrong_count) >= 0 && Number(r.wrong_count) <= Number(r.reviewed_count) && Number.isFinite(Date.parse(r.reviewed_at)) && Date.parse(r.reviewed_at) <= now;\n  });\n  const sent = new Set(deliveries.filter((d) => d.status === 'sent').map((d) => d.row_key));\n  const out = [];\n  for (const s of unique(schedules)) {\n    const l = lessonMap.get(s.lesson_id);\n    const key = `notify_${s.row_key}`;\n    const due = Date.parse(s.due_at);\n    if (!l || String(l.chat_id) !== String(s.chat_id) || s.status !== 'planned' || !Number.isFinite(due) || due > now || sent.has(key)) continue;\n    if (safeReviews.some((r) => r.lesson_id === s.lesson_id && Date.parse(r.reviewed_at) >= due)) continue;\n    out.push({ chat_id: String(l.chat_id), text: `Đến lịch ôn +${s.offset_days} ngày: ${l.title}\\nID: ${l.lesson_id}\\nNội dung AI cần kiểm tra trong Sheets. Sau khi ôn gửi /on ${l.lesson_id} SO_THE_DA_ON SO_THE_SAI`, delivery: row({ row_key: key, lesson_id: l.lesson_id, chat_id: String(l.chat_id), status: 'sent', kind: 'reminder', due_at: s.due_at }) });\n  }\n  if (local.getUTCDay() === 1) {\n    const end = now;\n    const start = end - 7 * 86400000;\n    for (const chatId of config.allowedChatIds) {\n      if (!/^[1-9]\\d*$/.test(chatId)) continue;\n      const key = `weekly_${chatId}_${localDate}`;\n      if (sent.has(key)) continue;\n      const rs = safeReviews.filter((r) => String(r.chat_id) === chatId && Date.parse(r.reviewed_at) >= start && Date.parse(r.reviewed_at) < end);\n      const count = rs.reduce((sum, r) => sum + Number(r.reviewed_count), 0);\n      const wrong = rs.reduce((sum, r) => sum + Number(r.wrong_count), 0);\n      const byLesson = [...new Set(rs.map((r) => r.lesson_id))].map((id) => ({ id, wrong: rs.filter((r) => r.lesson_id === id).reduce((sum, r) => sum + Number(r.wrong_count), 0) })).sort((a, b) => b.wrong - a.wrong).slice(0, 5);\n      out.push({ chat_id: chatId, text: `Báo cáo 7 ngày (tự khai, không đo năng lực): ${rs.length} lượt; ${count} lượt-thẻ đã ôn, ${wrong} lượt-thẻ sai${count ? ` (${(100 * wrong / count).toFixed(1)}%)` : '; chưa có dữ liệu'}.\\nMột thẻ có thể được đếm nhiều lượt. Bài có tổng sai cao: ${byLesson.map((x) => `${x.id}: ${x.wrong}`).join('; ') || 'chưa có'}. Không suy ra thẻ cụ thể hay sai.`, delivery: row({ row_key: key, chat_id: chatId, status: 'sent', kind: 'weekly', period_start: new Date(start).toISOString(), period_end: new Date(end).toISOString() }) });\n    }\n  }\n  return out;\n}\nfunction row(values) {\n  return Object.fromEntries(headers.map((key) => [key, values[key] ?? '']));\n}\nreturn notifications($('Reminder config').first().json.config,$('Reminder Lessons').all().map(x => x.json),$('Reminder Schedule').all().map(x => x.json),$('Reminder Reviews').all().map(x => x.json),$('Reminder Deliveries').all().map(x => x.json),$('Reminder config').first().json.now).map(json=>({json:{...json,text:html(json.text)}}));"
+      },
+      "id": "node-007",
+      "name": "Build notifications",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {
+          "reset": false
+        }
+      },
+      "id": "node-008",
+      "name": "Notification loop",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        0,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "node-009",
+      "name": "Send notification",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        280,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const headers = [\"row_key\",\"lesson_id\",\"chat_id\",\"status\",\"created_at\",\"kind\",\"title\",\"content_json\",\"source_text\",\"source_kind\",\"needs_review\",\"card_count\",\"message_id\",\"offset_days\",\"due_at\",\"event_id\",\"sent_at\",\"reviewed_count\",\"wrong_count\",\"reviewed_at\",\"period_start\",\"period_end\",\"telegram_message_id\"];\n\nconst responses=$input.all(); if(responses.length!==1) throw new Error('Cần đúng một biên nhận Telegram'); const current=$('Notification loop').itemMatching(0).json; const r=responses[0].json; if(r.ok!==true || !r.result?.message_id || String(r.result?.chat?.id)!==current.chat_id) throw new Error('Biên nhận Telegram sai'); return [{json:{...current.delivery,sent_at:new Date().toISOString(),telegram_message_id:String(r.result.message_id)},pairedItem:{item:0}}];"
+      },
+      "id": "node-010",
+      "name": "Delivery receipts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Reminder config').first().json.config.spreadsheetId }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Deliveries",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_key": "={{ $json.row_key }}",
+            "lesson_id": "={{ $json.lesson_id }}",
+            "chat_id": "={{ $json.chat_id }}",
+            "status": "={{ $json.status }}",
+            "created_at": "={{ $json.created_at }}",
+            "kind": "={{ $json.kind }}",
+            "title": "={{ $json.title }}",
+            "content_json": "={{ $json.content_json }}",
+            "source_text": "={{ $json.source_text }}",
+            "source_kind": "={{ $json.source_kind }}",
+            "needs_review": "={{ $json.needs_review }}",
+            "card_count": "={{ $json.card_count }}",
+            "message_id": "={{ $json.message_id }}",
+            "offset_days": "={{ $json.offset_days }}",
+            "due_at": "={{ $json.due_at }}",
+            "event_id": "={{ $json.event_id }}",
+            "sent_at": "={{ $json.sent_at }}",
+            "reviewed_count": "={{ $json.reviewed_count }}",
+            "wrong_count": "={{ $json.wrong_count }}",
+            "reviewed_at": "={{ $json.reviewed_at }}",
+            "period_start": "={{ $json.period_start }}",
+            "period_end": "={{ $json.period_end }}",
+            "telegram_message_id": "={{ $json.telegram_message_id }}"
+          },
+          "matchingColumns": [
+            "row_key"
+          ],
+          "schema": [
+            {
+              "id": "row_key",
+              "displayName": "row_key",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lesson_id",
+              "displayName": "lesson_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "kind",
+              "displayName": "kind",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content_json",
+              "displayName": "content_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_text",
+              "displayName": "source_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_kind",
+              "displayName": "source_kind",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "needs_review",
+              "displayName": "needs_review",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "card_count",
+              "displayName": "card_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message_id",
+              "displayName": "message_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "offset_days",
+              "displayName": "offset_days",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "due_at",
+              "displayName": "due_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "event_id",
+              "displayName": "event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sent_at",
+              "displayName": "sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewed_count",
+              "displayName": "reviewed_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wrong_count",
+              "displayName": "wrong_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewed_at",
+              "displayName": "reviewed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "period_start",
+              "displayName": "period_start",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "period_end",
+              "displayName": "period_end",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "telegram_message_id",
+              "displayName": "telegram_message_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "node-011",
+      "name": "Save Deliveries",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        840,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const headers = [\"row_key\",\"lesson_id\",\"chat_id\",\"status\",\"created_at\",\"kind\",\"title\",\"content_json\",\"source_text\",\"source_kind\",\"needs_review\",\"card_count\",\"message_id\",\"offset_days\",\"due_at\",\"event_id\",\"sent_at\",\"reviewed_count\",\"wrong_count\",\"reviewed_at\",\"period_start\",\"period_end\",\"telegram_message_id\"];\n\nconst rows=$input.all(); const expected=$('Delivery receipts').itemMatching(0).json; if(rows.length!==1 || rows[0].json.error || rows[0].json.row_key!==expected.row_key || rows[0].json.status!=='sent' || rows[0].json.telegram_message_id!==expected.telegram_message_id) throw new Error('Chưa xác nhận lưu ledger của thông báo hiện tại'); return [{json:rows[0].json,pairedItem:{item:0}}];"
+      },
+      "id": "node-012",
+      "name": "Verify delivery saved",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "Daily 20h": {
+      "main": [
+        [
+          {
+            "node": "Reminder config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reminder config": {
+      "main": [
+        [
+          {
+            "node": "Reminder Lessons",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reminder Lessons": {
+      "main": [
+        [
+          {
+            "node": "Reminder Schedule",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reminder Schedule": {
+      "main": [
+        [
+          {
+            "node": "Reminder Reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reminder Reviews": {
+      "main": [
+        [
+          {
+            "node": "Reminder Deliveries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reminder Deliveries": {
+      "main": [
+        [
+          {
+            "node": "Build notifications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build notifications": {
+      "main": [
+        [
+          {
+            "node": "Notification loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notification loop": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Send notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send notification": {
+      "main": [
+        [
+          {
+            "node": "Delivery receipts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delivery receipts": {
+      "main": [
+        [
+          {
+            "node": "Save Deliveries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Deliveries": {
+      "main": [
+        [
+          {
+            "node": "Verify delivery saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify delivery saved": {
+      "main": [
+        [
+          {
+            "node": "Notification loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 900
+  },
+  "pinData": {},
+  "tags": []
+}

@@ -1,0 +1,123 @@
+{
+  "name": "01 — Web Gemini Ingest (Google AI Studio + Webhook)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "study-gemini-ingest",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-001",
+      "name": "Webhook Ingest",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "projectnhom-web-gemini-ingest"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const item = $input.first();\nconst binary = item.binary?.data;\nif (!binary) throw new Error('Không nhận được file bài giảng từ Web App.');\n\nconst mime = binary.mimeType || 'audio/mp3';\nconst isAudio = mime.startsWith('audio');\nconst isPdf = mime === 'application/pdf';\nconst isImage = mime.startsWith('image');\n\nconst lesson_id = 'l_web_' + Date.now();\n\nreturn [{\n  json: {\n    lesson_id,\n    mime,\n    isAudio,\n    isPdf,\n    isImage,\n    created_at: new Date().toISOString()\n  },\n  binary: item.binary\n}];"
+      },
+      "id": "node-002",
+      "name": "Process Web Upload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={{ $env.GEMINI_API_KEY || 'REPLACE_GEMINI_API_KEY' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [{\n    \"parts\": [\n      {\n        \"inline_data\": {\n          \"mime_type\": $json.mime,\n          \"data\": $binary.data.data\n        }\n      },\n      {\n        \"text\": \"Bạn là trợ lý học tập. Hãy đọc kĩ file và trả về JSON chuẩn theo schema: {\\\"title\\\": string, \\\"summary\\\": [{\\\"text\\\": string, \\\"quote\\\": string}], \\\"flashcards\\\": [{\\\"front\\\": string, \\\"back\\\": string, \\\"quote\\\": string}], \\\"mcqs\\\": [{\\\"question\\\": string, \\\"options\\\": [string, string, string, string], \\\"answer_index\\\": number, \\\"explanation\\\": string, \\\"quote\\\": string}], \\\"needs_review\\\": true, \\\"warnings\\\": [string]}. Lưu ý: 3-10 flashcards, 3-5 mcqs, mỗi câu hỏi có 4 lựa chọn, answer_index từ 0-3. Chỉ trả về JSON không kèm markdown.\"\n      }\n    ]\n  }],\n  \"generationConfig\": {\n    \"response_mime_type\": \"application/json\",\n    \"temperature\": 0.2\n  }\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "node-003",
+      "name": "Gemini 1.5 Flash AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const resp = $input.first().json;\nlet text = resp.candidates?.[0]?.content?.parts?.[0]?.text;\nif (!text) throw new Error('Gemini không trả về nội dung text');\n\nconst parsed = JSON.parse(text);\nconst lessonMeta = $('Process Web Upload').first().json;\n\nreturn [{\n  json: {\n    ...parsed,\n    lesson_id: lessonMeta.lesson_id,\n    source_kind: lessonMeta.isAudio ? 'audio' : lessonMeta.isPdf ? 'pdf' : 'image',\n    created_at: lessonMeta.created_at\n  }\n}];"
+      },
+      "id": "node-004",
+      "name": "Parse Gemini Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [760, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "node-005",
+      "name": "Return to Web App",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1020, 0]
+    }
+  ],
+  "connections": {
+    "Webhook Ingest": {
+      "main": [
+        [
+          {
+            "node": "Process Web Upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Web Upload": {
+      "main": [
+        [
+          {
+            "node": "Gemini 1.5 Flash AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini 1.5 Flash AI": {
+      "main": [
+        [
+          {
+            "node": "Parse Gemini Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Gemini Output": {
+      "main": [
+        [
+          {
+            "node": "Return to Web App",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh"
+  }
+}

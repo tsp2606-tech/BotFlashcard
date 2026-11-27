@@ -1,0 +1,698 @@
+{
+  "name": "03 — Ghi nhận ôn tập (sub-workflow)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "node-001",
+      "name": "Review input",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const headers = [\"row_key\",\"lesson_id\",\"chat_id\",\"status\",\"created_at\",\"kind\",\"title\",\"content_json\",\"source_text\",\"source_kind\",\"needs_review\",\"card_count\",\"message_id\",\"offset_days\",\"due_at\",\"event_id\",\"sent_at\",\"reviewed_count\",\"wrong_count\",\"reviewed_at\",\"period_start\",\"period_end\",\"telegram_message_id\"];\n\nconst config={\n  \"liveEnabled\": false,\n  \"allowedChatIds\": [],\n  \"spreadsheetId\": \"REPLACE_SPREADSHEET_ID\",\n  \"calendarId\": \"REPLACE_CALENDAR_ID\",\n  \"reviewWorkflowId\": \"REPLACE_REVIEW_WORKFLOW_ID\",\n  \"claudeModel\": \"REPLACE_CLAUDE_MODEL_ID\",\n  \"whisperModel\": \"whisper-1\",\n  \"promptVersion\": \"integration-draft-v1\",\n  \"maxAudioBytes\": 19000000,\n  \"maxVisualBytes\": 4500000,\n  \"maxSourceChars\": 24000,\n  \"maxOutputTokens\": 7000\n};\nconst b=$input.first().json;\nif(!config.liveEnabled) throw new Error('Chưa cho phép dịch vụ bên ngoài.');\nif(!config.allowedChatIds.includes(String(b.chat_id)) || b.chat_type!=='private' || b.route!=='review' || !/^l\\d+m\\d+$/.test(b.lesson_id ?? '') || !/^[1-9]\\d*$/.test(String(b.message_id))) return [];\nreturn [{json:{...b,chat_id:String(b.chat_id),config,created_at:new Date().toISOString()}}];"
+      },
+      "id": "node-002",
+      "name": "Review gate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Review gate').first().json.config.spreadsheetId }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Lessons",
+          "mode": "name"
+        },
+        "options": {
+          "returnFirstMatch": false
+        }
+      },
+      "id": "node-003",
+      "name": "Review Lessons",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        560,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Review gate').first().json.config.spreadsheetId }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Reviews",
+          "mode": "name"
+        },
+        "options": {
+          "returnFirstMatch": false
+        }
+      },
+      "id": "node-004",
+      "name": "Read Reviews",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        840,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const headers = [\"row_key\",\"lesson_id\",\"chat_id\",\"status\",\"created_at\",\"kind\",\"title\",\"content_json\",\"source_text\",\"source_kind\",\"needs_review\",\"card_count\",\"message_id\",\"offset_days\",\"due_at\",\"event_id\",\"sent_at\",\"reviewed_count\",\"wrong_count\",\"reviewed_at\",\"period_start\",\"period_end\",\"telegram_message_id\"];\nfunction reviewRow(base, lessons, reviews) {\n  if (!base.config.allowedChatIds.includes(base.chat_id) || base.route !== 'review') return { valid: false, text: 'Yêu cầu ôn không hợp lệ.' };\n  const found = lessons.filter((l) => l.row_key === base.lesson_id && String(l.chat_id) === base.chat_id && l.status === 'complete');\n  const cardCount = Number(found[0]?.card_count);\n  if (found.length !== 1 || !Number.isInteger(cardCount) || cardCount < 3 || cardCount > 30 || base.reviewed_count > cardCount || !Number.isInteger(base.reviewed_count) || !Number.isInteger(base.wrong_count) || base.reviewed_count < 1 || base.wrong_count < 0 || base.wrong_count > base.reviewed_count) return { ...base, valid: false, text: 'Không tìm thấy bài hoàn tất thuộc chat này hoặc số thẻ không hợp lệ.' };\n  const key = `r${base.chat_id}m${base.message_id}`;\n  if (reviews.some((r) => r.row_key === key)) return { ...base, valid: false, text: 'Lượt ôn của tin nhắn này đã được ghi; không cộng lại.' };\n  return { ...base, valid: true, review: row({ row_key: key, lesson_id: base.lesson_id, chat_id: base.chat_id, status: 'self_reported', kind: 'review', created_at: base.created_at, message_id: base.message_id, reviewed_count: base.reviewed_count, wrong_count: base.wrong_count, reviewed_at: base.created_at }), text: `Đã ghi tự báo cáo bài ${base.lesson_id}: ôn ${base.reviewed_count}, sai ${base.wrong_count}. Không có dữ liệu sai theo từng thẻ.` };\n}\nfunction row(values) {\n  return Object.fromEntries(headers.map((key) => [key, values[key] ?? '']));\n}\nreturn [{json:reviewRow($('Review gate').first().json,$('Review Lessons').all().map(x => x.json),$('Read Reviews').all().map(x => x.json))}];"
+      },
+      "id": "node-005",
+      "name": "Validate review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.valid === true }}",
+              "operation": "equal",
+              "value2": true
+            }
+          ]
+        },
+        "combineOperation": "all"
+      },
+      "id": "node-006",
+      "name": "Valid review",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const headers = [\"row_key\",\"lesson_id\",\"chat_id\",\"status\",\"created_at\",\"kind\",\"title\",\"content_json\",\"source_text\",\"source_kind\",\"needs_review\",\"card_count\",\"message_id\",\"offset_days\",\"due_at\",\"event_id\",\"sent_at\",\"reviewed_count\",\"wrong_count\",\"reviewed_at\",\"period_start\",\"period_end\",\"telegram_message_id\"];\n\nreturn [{json:$('Validate review').first().json.review}];"
+      },
+      "id": "node-007",
+      "name": "Review row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Review gate').first().json.config.spreadsheetId }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Reviews",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_key": "={{ $json.row_key }}",
+            "lesson_id": "={{ $json.lesson_id }}",
+            "chat_id": "={{ $json.chat_id }}",
+            "status": "={{ $json.status }}",
+            "created_at": "={{ $json.created_at }}",
+            "kind": "={{ $json.kind }}",
+            "title": "={{ $json.title }}",
+            "content_json": "={{ $json.content_json }}",
+            "source_text": "={{ $json.source_text }}",
+            "source_kind": "={{ $json.source_kind }}",
+            "needs_review": "={{ $json.needs_review }}",
+            "card_count": "={{ $json.card_count }}",
+            "message_id": "={{ $json.message_id }}",
+            "offset_days": "={{ $json.offset_days }}",
+            "due_at": "={{ $json.due_at }}",
+            "event_id": "={{ $json.event_id }}",
+            "sent_at": "={{ $json.sent_at }}",
+            "reviewed_count": "={{ $json.reviewed_count }}",
+            "wrong_count": "={{ $json.wrong_count }}",
+            "reviewed_at": "={{ $json.reviewed_at }}",
+            "period_start": "={{ $json.period_start }}",
+            "period_end": "={{ $json.period_end }}",
+            "telegram_message_id": "={{ $json.telegram_message_id }}"
+          },
+          "matchingColumns": [
+            "row_key"
+          ],
+          "schema": [
+            {
+              "id": "row_key",
+              "displayName": "row_key",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lesson_id",
+              "displayName": "lesson_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "kind",
+              "displayName": "kind",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content_json",
+              "displayName": "content_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_text",
+              "displayName": "source_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_kind",
+              "displayName": "source_kind",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "needs_review",
+              "displayName": "needs_review",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "card_count",
+              "displayName": "card_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message_id",
+              "displayName": "message_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "offset_days",
+              "displayName": "offset_days",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "due_at",
+              "displayName": "due_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "event_id",
+              "displayName": "event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sent_at",
+              "displayName": "sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewed_count",
+              "displayName": "reviewed_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wrong_count",
+              "displayName": "wrong_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewed_at",
+              "displayName": "reviewed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "period_start",
+              "displayName": "period_start",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "period_end",
+              "displayName": "period_end",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "telegram_message_id",
+              "displayName": "telegram_message_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "node-008",
+      "name": "Save Reviews",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        0,
+        240
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Validate review').first().json.chat_id }}",
+        "text": "={{ $('Validate review').first().json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "node-009",
+      "name": "Confirm review",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        280,
+        240
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "node-010",
+      "name": "Review rejected",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        560,
+        240
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const headers = [\"row_key\",\"lesson_id\",\"chat_id\",\"status\",\"created_at\",\"kind\",\"title\",\"content_json\",\"source_text\",\"source_kind\",\"needs_review\",\"card_count\",\"message_id\",\"offset_days\",\"due_at\",\"event_id\",\"sent_at\",\"reviewed_count\",\"wrong_count\",\"reviewed_at\",\"period_start\",\"period_end\",\"telegram_message_id\"];\n\nconst b = $('Review gate').first().json;\nreturn [{json: {chat_id: b.chat_id, text: 'Xử lý chưa hoàn tất. Bước AI/Google/kiểm tra dữ liệu gặp lỗi. Không tự gửi lại bài; Người 1 kiểm tra execution và trạng thái Sheets theo File 5.'}}];"
+      },
+      "id": "node-011",
+      "name": "Failure notice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        840,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "node-012",
+      "name": "Send failure",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "Chưa hoàn tất; kiểm tra node lỗi và đối soát tác dụng phụ trước khi chạy lại."
+      },
+      "id": "node-013",
+      "name": "Stop failed execution",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "Review input": {
+      "main": [
+        [
+          {
+            "node": "Review gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review gate": {
+      "main": [
+        [
+          {
+            "node": "Review Lessons",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review Lessons": {
+      "main": [
+        [
+          {
+            "node": "Read Reviews",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failure notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Reviews": {
+      "main": [
+        [
+          {
+            "node": "Validate review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failure notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate review": {
+      "main": [
+        [
+          {
+            "node": "Valid review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failure notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid review": {
+      "main": [
+        [
+          {
+            "node": "Review row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Review rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review row": {
+      "main": [
+        [
+          {
+            "node": "Save Reviews",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failure notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Reviews": {
+      "main": [
+        [
+          {
+            "node": "Confirm review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failure notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failure notice": {
+      "main": [
+        [
+          {
+            "node": "Send failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send failure": {
+      "main": [
+        [
+          {
+            "node": "Stop failed execution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm review": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Failure notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review rejected": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Failure notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 900
+  },
+  "pinData": {},
+  "tags": []
+}

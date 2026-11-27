@@ -1,0 +1,1 @@
+row_key,lesson_id,chat_id,status,created_at,kind,title,content_json,source_text,source_kind,needs_review,card_count,message_id,offset_days,due_at,event_id,sent_at,reviewed_count,wrong_count,reviewed_at,period_start,period_end,telegram_message_id
