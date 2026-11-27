@@ -12,8 +12,23 @@ export default function App() {
   const [userId, setUserId] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  // Nhận userId từ URL query parameter (?user=123456)
+  // Nhận userId từ URL query parameter (?user=123456) hoặc từ Telegram WebApp context
   useEffect(() => {
+    // Kích hoạt Telegram WebApp nếu chạy bên trong Telegram
+    if (window.Telegram?.WebApp) {
+      const tg = window.Telegram.WebApp;
+      tg.ready();
+      tg.expand();
+      
+      // Lấy User ID tự động từ tài khoản Telegram
+      const tgUserId = tg.initDataUnsafe?.user?.id;
+      if (tgUserId) {
+        setUserId(String(tgUserId));
+        fetchUserData(String(tgUserId));
+        return;
+      }
+    }
+
     const params = new URLSearchParams(window.location.search);
     const u = params.get('user');
     if (u) {

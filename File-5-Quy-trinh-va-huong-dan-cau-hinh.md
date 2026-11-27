@@ -245,7 +245,14 @@ Không tạo ảnh minh họa thay thế rồi gọi là ảnh cấu hình thậ
 
 Mở File 5 trong trình đọc Markdown có hỗ trợ Mermaid (hoặc chuyển sơ đồ sang ảnh do chính công cụ render, không ảnh cấu hình giả). Dùng Print → Save as PDF, A4, kiểm font tiếng Việt, bảng không tràn, code không bị cắt và liên kết còn đọc được. Đặt tên File-5-Quy-trinh-va-huong-dan-cau-hinh.pdf sau khi kiểm tra bản in. Hiện chưa sinh PDF và không cài công cụ export. Nộp cùng ba JSON, schema, CSV header và kết quả thử thật khi có; không gộp token/secret/execution raw. Không thay thế sáu ảnh bằng ảnh test unit.
 
-## 16. Chạy và kiểm thử Web Frontend (React + Vite)
+## 17. Danh mục lệnh điều khiển Telegram Bot & Mini App
+
+Hệ thống hoạt động hoàn toàn trên **Telegram Mini App** (không gửi link text):
+- `/app` hoặc `/start`: Mở ngay giao diện Mini App ôn tập flashcard & trắc nghiệm.
+- `/thongke` hoặc `/status`: Xem tổng số bài học, flashcard và câu hỏi trắc nghiệm đã tạo.
+- `/xoa`, `/clear`, `/reset`: Xóa sạch toàn bộ bài học và làm mới Mini App.
+- `/help` hoặc `/huongdan`: Xem hướng dẫn sử dụng và danh sách các lệnh.
+
 
 Để chạy giao diện Web ôn tập và trắc nghiệm:
 ```powershell
