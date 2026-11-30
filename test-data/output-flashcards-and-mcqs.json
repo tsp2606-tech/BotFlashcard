@@ -1,0 +1,69 @@
+{
+  "lesson_id": "l_1795942043270",
+  "title": "Chương 6: Thiết kế cơ sở dữ liệu - Khóa và Dạng chuẩn",
+  "created_at": "2026-11-29T08:47:23.270Z",
+  "flashcards": [
+    {
+      "id": "fc1",
+      "front": "Khái niệm Dạng chuẩn 1 (1NF)",
+      "back": "Quan hệ ở dạng chuẩn 1 nếu miền giá trị của mỗi thuộc tính chỉ chứa những giá trị nguyên tử, không phân chia được nữa.",
+      "quote": "Quan hệ gọi là ở dạng chuẩn 1 nếu miền giá trị của mỗi thuộc tính chỉ chứa những giá trị nguyên tử, tức là không phân chia được nữa."
+    },
+    {
+      "id": "fc2",
+      "front": "Khái niệm Dạng chuẩn 2 (2NF)",
+      "back": "Lược đồ quan hệ R ở dạng chuẩn 2 nếu nó ở dạng chuẩn 1 và mọi thuộc tính không khóa đều phụ thuộc đầy đủ vào mọi khóa.",
+      "quote": "Lược đồ quan hệ R ở dạng chuẩn 2 nếu nó ở dạng chuẩn 1 và mọi thuộc tính không khóa đều phụ thuộc đầy đủ vào mọi khóa"
+    },
+    {
+      "id": "fc3",
+      "front": "Thuộc tính khóa là gì?",
+      "back": "Là thuộc tính thuộc về một khóa bất kỳ của lược đồ quan hệ.",
+      "quote": "Thuộc tính khóa: Là thuộc tính thuộc về một khóa bất kỳ của lược đồ quan hệ (lđqh)."
+    },
+    {
+      "id": "fc4",
+      "front": "Thuộc tính không khóa là gì?",
+      "back": "Là các thuộc tính còn lại của lược đồ quan hệ trừ các thuộc tính khóa.",
+      "quote": "Thuộc tính không khóa: Là các thuộc tính còn lại của lđqh trừ các thuộc tính khóa"
+    }
+  ],
+  "mcqs": [
+    {
+      "id": "mcq1",
+      "question": "Theo định nghĩa, một lược đồ quan hệ R ở dạng chuẩn 2 (2NF) khi nào?",
+      "options": [
+        "Chỉ cần các thuộc tính nguyên tử.",
+        "Ở dạng chuẩn 1 và mọi thuộc tính không khóa đều phụ thuộc đầy đủ vào mọi khóa.",
+        "Mọi thuộc tính khóa phụ thuộc vào thuộc tính không khóa.",
+        "Không có phụ thuộc hàm nào tồn tại trong R."
+      ],
+      "answer_index": 1,
+      "explanation": "Theo định nghĩa dạng chuẩn 2, lược đồ quan hệ R phải ở dạng chuẩn 1 và mọi thuộc tính không khóa đều phải phụ thuộc đầy đủ vào mọi khóa.",
+      "quote": "Lược đồ quan hệ R ở dạng chuẩn 2 nếu nó ở dạng chuẩn 1 và mọi thuộc tính không khóa đều phụ thuộc đầy đủ vào mọi khóa"
+    },
+    {
+      "id": "mcq2",
+      "question": "Thuộc tính khóa được định nghĩa như thế nào trong lược đồ quan hệ?",
+      "options": [
+        "Là thuộc tính không xuất hiện trong bất kỳ khóa nào.",
+        "Là thuộc tính thuộc về một khóa bất kỳ của lược đồ quan hệ.",
+        "Là thuộc tính luôn nhận giá trị NULL.",
+        "Là thuộc tính xác định tất cả các thuộc tính khác."
+      ],
+      "answer_index": 1,
+      "explanation": "Thuộc tính khóa là những thuộc tính nằm trong ít nhất một khóa của lược đồ quan hệ.",
+      "quote": "Thuộc tính khóa: Là thuộc tính thuộc về một khóa bất kỳ của lược đồ quan hệ (lđqh)."
+    }
+  ],
+  "summary": [
+    {
+      "text": "Định nghĩa khóa của lược đồ quan hệ dựa trên bao đóng của tập phụ thuộc hàm và tính tối thiểu.",
+      "quote": "Cho lược đồ quan hệ R(A1, A2,…, An) và các PTH F, K là tập con của A1, A2,…, An, nói K là một khóa của R nếu: (1) K -> A1, A2,…, An thuộc F+ (2) Không có tập con Y nào của K mà Y  K, có phụ thuộc Y -> A1, A2,…, An thuộc F+"
+    },
+    {
+      "text": "Các dạng chuẩn trong chuẩn hóa cơ sở dữ liệu bao gồm 1NF, 2NF, 3NF và Boyce-Codd.",
+      "quote": "Quan hệ gọi là ở dạng chuẩn 1 nếu miền giá trị của mỗi thuộc tính chỉ chứa những giá trị nguyên tử, tức là không phân chia được nữa."
+    }
+  ]
+}
