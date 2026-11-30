@@ -42,7 +42,6 @@ export async function analyzeWithGemini(fileBuffer, mimeType, apiKey) {
     };
   }
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
   const base64Data = fileBuffer.toString('base64');
 
   const systemPrompt = `Bạn là trợ lý học tập chuyên nghiệp. Hãy đọc và phân tích kỹ tài liệu đính kèm (âm thanh, hình ảnh hoặc tài liệu PDF/văn bản).
@@ -100,18 +99,50 @@ Quy định: Tạo 3 đến 8 flashcards, 2 đến 5 câu hỏi trắc nghiệm 
     }
   };
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
+  const models = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
+  const maxAttemptsPerModel = 2;
+  const retryableStatuses = new Set([500, 502, 503, 504]);
+  let result;
+  let lastError;
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Lỗi Gemini API (${res.status}): ${errText}`);
+  for (const model of models) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+
+    for (let attempt = 1; attempt <= maxAttemptsPerModel; attempt += 1) {
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(35000)
+        });
+
+        if (res.ok) {
+          result = await res.json();
+          break;
+        }
+
+        const errText = await res.text();
+        lastError = new Error(`Lỗi Gemini API (${res.status}, ${model}): ${errText}`);
+        if (!retryableStatuses.has(res.status)) {
+          // Model này không hỗ trợ hoặc lỗi client, chuyển sang model tiếp theo
+          break;
+        }
+      } catch (err) {
+        lastError = new Error(`Lỗi kết nối Gemini (${model}): ${err.message}`);
+      }
+
+      if (attempt === maxAttemptsPerModel) break;
+
+      const delayMs = 1500 * (2 ** (attempt - 1));
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+
+    if (result) break;
   }
 
-  const result = await res.json();
+  if (!result) throw lastError ?? new Error('Gemini không trả về nội dung kết quả');
+
   const rawText = result.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!rawText) throw new Error('Gemini không trả về nội dung kết quả');
 

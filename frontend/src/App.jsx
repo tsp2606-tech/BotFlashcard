@@ -32,21 +32,43 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const u = params.get('user');
     if (u) {
+      localStorage.setItem('study_user_id', u);
       setUserId(u);
       fetchUserData(u);
+    } else {
+      const savedUser = localStorage.getItem('study_user_id');
+      if (savedUser) {
+        setUserId(savedUser);
+        fetchUserData(savedUser);
+      } else {
+        // Tự động nạp bài học mới nhất trên server nếu mở localhost:3000 không có query ?user=...
+        fetchUserData('latest');
+      }
     }
   }, []);
 
   const fetchUserData = async (uId) => {
     setLoading(true);
     try {
-      const res = await fetch(`http://localhost:5000/api/study/${uId}`);
+      const endpoint = uId === 'latest'
+        ? '/api/study/latest'
+        : `/api/study/${uId}`;
+
+      const res = await fetch(endpoint);
       if (res.ok) {
         const data = await res.json();
+        if (data.userId) {
+          setUserId(data.userId);
+          localStorage.setItem('study_user_id', data.userId);
+        }
         if (data.flashcards?.length > 0 || data.mcqs?.length > 0) {
+          const displayTitle = data.lessons?.length > 1
+            ? `Kho Học Liệu (${data.lessons.length} bài) - Mới nhất: ${data.lessons[data.lessons.length - 1].title}`
+            : (data.lessons?.[0]?.title || 'Bộ Học Liệu Cơ Sở Dữ Liệu');
+
           setLesson({
-            lesson_id: `user_${uId}`,
-            title: `Bộ Học Liệu Cá Nhân (${data.lessons?.length || 1} bài học)`,
+            lesson_id: `user_${data.userId || uId}`,
+            title: displayTitle,
             source_kind: 'telegram',
             summary: data.lessons?.flatMap((l) => l.summary || []) || [],
             flashcards: data.flashcards || [],
@@ -77,7 +99,7 @@ export default function App() {
     }
     if (confirm('Bạn có chắc chắn muốn xóa toàn bộ học liệu và hủy link này không?')) {
       try {
-        const res = await fetch(`http://localhost:5000/api/study/${userId}`, { method: 'DELETE' });
+        const res = await fetch(`/api/study/${userId}`, { method: 'DELETE' });
         if (res.ok) {
           alert('Đã xóa thành công toàn bộ dữ liệu.');
           setLesson(MOCK_LESSON);
