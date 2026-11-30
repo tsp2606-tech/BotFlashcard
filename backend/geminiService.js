@@ -75,7 +75,10 @@ Tạo học liệu ôn thi bằng tiếng Việt chuẩn cấu trúc JSON sau (K
   "needs_review": true,
   "warnings": ["Các lưu ý nếu có phần mờ hoặc chưa rõ"]
 }
-Quy định: Tạo 3 đến 8 flashcards, 2 đến 5 câu hỏi trắc nghiệm (mỗi câu đúng 4 lựa chọn, answer_index từ 0 đến 3). Quote phải là trích đoạn có thật từ nội dung.`;
+Quy định nghiêm ngặt:
+- Số lượng Flashcards: Bắt buộc DƯỚI 20 thẻ (dao động từ 5 đến tối đa 18 flashcards tùy độ dài tài liệu).
+- Số lượng Trắc nghiệm (MCQ): Bắt buộc DƯỚI 20 câu (dao động từ 3 đến 10 câu, mỗi câu đúng 4 lựa chọn, answer_index từ 0 đến 3).
+- Quote phải là trích đoạn có thật nguyên văn từ tài liệu gốc.`;
 
   const payload = {
     contents: [

@@ -197,6 +197,15 @@ export class TelegramStudyBot {
       return;
     }
 
+    // Giới hạn dung lượng file dưới 20MB theo quy định của Telegram Bot API
+    if (file.file_size && file.file_size > 20 * 1024 * 1024) {
+      await this.sendMessage(
+        chatId,
+        `⚠️ <b>File vượt quá giới hạn cho phép:</b> Dung lượng file là ${(file.file_size / (1024 * 1024)).toFixed(1)}MB. Vui lòng gửi file có dung lượng <b>dưới 20MB</b>.`
+      );
+      return;
+    }
+
     let mime = 'application/pdf';
     if (msg.voice) mime = msg.voice.mime_type || 'audio/ogg';
     else if (msg.audio) mime = msg.audio.mime_type || 'audio/mp3';
