@@ -216,6 +216,7 @@ export default function App() {
         {activeTab === 'flashcards' && (
           <FlashcardSection
             cards={lesson.flashcards}
+            mcqs={lesson.mcqs}
             onReviewFinish={(st) => setReviewStats(st)}
           />
         )}

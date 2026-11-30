@@ -58,7 +58,8 @@ Tạo học liệu ôn thi bằng tiếng Việt chuẩn cấu trúc JSON sau (K
     {
       "id": "chuỗi ngẫu nhiên",
       "front": "Câu hỏi hoặc khái niệm mặt trước",
-      "back": "Đáp án hoặc giải thích mặt sau",
+      "back": "Đáp án đúng mặt sau",
+      "wrong_options": ["Đáp án sai 1", "Đáp án sai 2", "Đáp án sai 3"],
       "quote": "Trích đoạn nguyên văn"
     }
   ],
@@ -76,7 +77,7 @@ Tạo học liệu ôn thi bằng tiếng Việt chuẩn cấu trúc JSON sau (K
   "warnings": ["Các lưu ý nếu có phần mờ hoặc chưa rõ"]
 }
 Quy định nghiêm ngặt:
-- Số lượng Flashcards: Bắt buộc DƯỚI 20 thẻ (dao động từ 5 đến tối đa 18 flashcards tùy độ dài tài liệu).
+- Số lượng Flashcards: Bắt buộc DƯỚI 20 thẻ (dao động từ 5 đến tối đa 18 flashcards tùy độ dài tài liệu). Mỗi thẻ phải có front, back (đáp án đúng), wrong_options (đúng 3 phương án gây nhiễu sai hợp lý) và quote.
 - Số lượng Trắc nghiệm (MCQ): Bắt buộc DƯỚI 20 câu (dao động từ 3 đến 10 câu, mỗi câu đúng 4 lựa chọn, answer_index từ 0 đến 3).
 - Quote phải là trích đoạn có thật nguyên văn từ tài liệu gốc.`;
 
