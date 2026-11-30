@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>BẢN KÊ KHAI CÔNG CỤ AI VÀ TÀI NGUYÊN</title>
+<style>
+  body { font-family: 'Segoe UI', Arial, sans-serif; line-height: 1.6; color: #1e293b; padding: 40px; max-width: 850px; margin: auto; }
+  h1 { text-align: center; font-size: 20px; text-transform: uppercase; color: #0f172a; margin-bottom: 4px; }
+  .header-table { width: 100%; border-collapse: collapse; margin-bottom: 24px; border: none; }
+  .header-table td { border: none; padding: 4px; vertical-align: top; }
+  table.content-table { width: 100%; border-collapse: collapse; margin: 16px 0; }
+  table.content-table th, table.content-table td { border: 1px solid #cbd5e1; padding: 8px 10px; font-size: 13px; text-align: left; }
+  table.content-table th { background: #f1f5f9; font-weight: 600; }
+  h2 { font-size: 15px; color: #1e3a8a; border-bottom: 2px solid #3b82f6; padding-bottom: 4px; margin-top: 24px; text-transform: uppercase; }
+  p, li { font-size: 13px; text-align: justify; }
+</style>
+</head>
+<body>
+
+<table class="header-table">
+  <tr>
+    <td style="width: 55%; font-weight: bold; font-size: 13px;">
+      THÀNH ĐOÀN ĐÀ NẴNG<br>
+      BCH ĐOÀN ĐẠI HỌC DUY TÂN<br>
+      ***
+    </td>
+    <td style="width: 45%; text-align: right; font-weight: bold; font-size: 13px;">
+      ĐOÀN TNCS HỒ CHÍ MINH<br>
+      <span style="color: #dc2626;">Mã hồ sơ: B-006</span>
+    </td>
+  </tr>
+</table>
+
+<h1>BẢN KÊ KHAI CÔNG CỤ AI VÀ TÀI NGUYÊN</h1>
+<p style="text-align: center; color: #64748b; font-size: 13px;">Cuộc thi Sáng tạo cùng AI 2026 • Đội thi K31TPM3 (ĐH Duy Tân)</p>
+
+<h2>1. THÔNG TIN DỰ ÁN</h2>
+<p>• <b>Tên sản phẩm:</b> Bài Giảng Tự Thành Flashcard (BotFlashcard & Telegram Mini App)</p>
+<p>• <b>Nhóm tác giả:</b> Nguyễn Thanh Bình (Đội trưởng), Nguyễn Thế Long, Phạm Đặng Thái Sơn, Nguyễn Thành Trung (Lớp K31TPM3 - LCĐ Khoa CNTT, Đại học Duy Tân).</p>
+
+<h2>2. BẢNG KÊ KHAI CHI TIẾT CÔNG CỤ AI VÀ MÃ NGUỒN</h2>
+
+<table class="content-table">
+  <thead>
+    <tr>
+      <th style="width: 5%;">STT</th>
+      <th style="width: 25%;">Tên công cụ / Tài nguyên</th>
+      <th style="width: 20%;">Phân loại</th>
+      <th style="width: 30%;">Vai trò trong dự án</th>
+      <th style="width: 20%;">Tỷ lệ đóng góp</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td><b>Google Gemini Generative AI</b> (Model: <code>gemini-3.5-flash-lite</code> & <code>gemini-3.1-flash-lite</code>)</td>
+      <td>API / Mô hình nền tảng</td>
+      <td>Phân tích đa phương thức (Multimodal) từ slide PDF, ảnh chụp, ghi âm. Tự động trích xuất tóm tắt, sinh flashcard 4 lựa chọn (1 đúng, 3 sai) và câu hỏi trắc nghiệm MCQ.</td>
+      <td><b>AI hỗ trợ (30%)</b></td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td><b>Telegram Bot API & WebApp SDK</b></td>
+      <td>Nền tảng giao tiếp & App Engine</td>
+      <td>Giao diện nhận tài liệu, xử lý lệnh điều khiển và môi trường chạy Telegram Mini App trực tiếp trên di động.</td>
+      <td><b>Tự xây dựng & Tích hợp (70%)</b></td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td><b>Node.js & Express.js Backend</b></td>
+      <td>Hạ tầng máy chủ trung tâm</td>
+      <td>Nhận file nhị phân, chuẩn hóa Buffer Base64, điều phối luồng gọi API Gemini với cơ chế retry và đa mô hình dự phòng.</td>
+      <td><b>Tự xây dựng (100%)</b></td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td><b>React 19 + Vite + TailwindCSS</b></td>
+      <td>Giao diện người dùng (Frontend)</td>
+      <td>Giao diện học tập lật thẻ 3D, làm bài trắc nghiệm 4 lựa chọn có chấm điểm trực tiếp và xem tóm tắt bài giảng.</td>
+      <td><b>Tự xây dựng (100%)</b></td>
+    </tr>
+    <tr>
+      <td>5</td>
+      <td><b>Ngrok Tunneling</b></td>
+      <td>Hạ tầng mạng kết nối</td>
+      <td>Tạo tên miền HTTPS cố định phục vụ chuẩn bảo mật Telegram WebApp.</td>
+      <td><b>Kế thừa hạ tầng</b></td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>3. NGUỒN DỮ LIỆU SỬ DỤNG VÀ BẢN QUYỀN</h2>
+<ul>
+  <li><b>Tài liệu bài giảng:</b> Slide môn học Cơ sở dữ liệu (Khoa CNTT - ĐH Duy Tân), giáo trình môn Triết học Mác - Lênin. Dữ liệu chỉ dùng cho mục đích học thuật và nghiên cứu phi thương mại.</li>
+  <li><b>Bảo vệ dữ liệu người dùng:</b> Ẩn danh hoàn toàn thông tin cá nhân; hệ thống không lưu file gốc, giải phóng bộ nhớ đệm ngay sau khi AI xử lý xong.</li>
+</ul>
+
+<br><br>
+<table style="width: 100%; border: none;">
+  <tr>
+    <td style="width: 50%; border: none;"></td>
+    <td style="width: 50%; border: none; text-align: center; font-size: 13.5px;">
+      <i>Đà Nẵng, ngày 30 tháng 11 năm 2026</i><br>
+      <b>ĐẠI DIỆN ĐỘI THI</b><br>
+      <i>(Ký, ghi rõ họ tên)</i><br><br><br><br>
+      <b>Nguyễn Thanh Bình</b>
+    </td>
+  </tr>
+</table>
+
+</body>
+</html>
