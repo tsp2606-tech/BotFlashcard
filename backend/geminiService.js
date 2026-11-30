@@ -5,14 +5,15 @@ export async function analyzeWithGemini(fileBuffer, mimeType, apiKey) {
       summary: [
         {
           text: 'Gemini API Key chưa được cấu hình trong .env. Đây là bản demo tự động.',
-          quote: 'Vui lòng bổ sung GEMINI_API_KEY vào D:\\LearnFullStack\\StudyBackend\\.env'
+          quote: 'Vui lòng bổ sung GEMINI_API_KEY vào backend/.env'
         }
       ],
       flashcards: [
         {
           id: 'fc_' + Date.now() + '_1',
           front: 'Làm thế nào để kích hoạt Gemini thật?',
-          back: 'Điền GEMINI_API_KEY vào file .env trong D:\\LearnFullStack\\StudyBackend',
+          back: 'Điền GEMINI_API_KEY vào file backend/.env để kích hoạt AI',
+          wrong_options: ['Không cần cấu hình gì', 'Chỉ cần token bot', 'Cần cài lại app'],
           quote: 'GEMINI_API_KEY=YOUR_KEY'
         },
         {

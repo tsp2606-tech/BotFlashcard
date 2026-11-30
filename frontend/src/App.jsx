@@ -122,7 +122,7 @@ export default function App() {
             <div>
               <h1 className="font-extrabold text-slate-900 leading-tight">StudyAI Portal</h1>
               <p className="text-xs text-slate-500 font-medium">
-                {userId ? `Client ID: ${userId}` : 'Học Tập & Ôn Thi Thông Minh (Gemini AI)'}
+                Học Tập & Ôn Thi Thông Minh (Gemini AI)
               </p>
             </div>
           </div>
@@ -246,7 +246,7 @@ export default function App() {
 
       {/* Footer */}
       <footer className="border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-400">
-        Trợ Lý Học Tập Telegram Bot & Google Gemini API • D:\LearnFullStack\StudyBackend
+        Trợ Lý Học Tập Telegram Bot & Google Gemini AI
       </footer>
     </div>
   );
