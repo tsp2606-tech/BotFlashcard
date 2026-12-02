@@ -66,20 +66,22 @@ export default function UploadSection({ onUploadSuccess }) {
   };
 
   return (
-    <div className="max-w-xl mx-auto bg-white rounded-2xl p-6 md:p-8 border border-slate-200 shadow-sm">
-      <h3 className="text-xl font-bold text-slate-800 mb-2">Tải Lên Bài Giảng & Ghi Âm</h3>
-      <p className="text-sm text-slate-500 mb-6">
+    <div className="max-w-xl mx-auto bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 md:p-8 border border-slate-200/80 dark:border-slate-800 shadow-xs">
+      <h3 className="text-lg sm:text-xl font-bold text-slate-800 dark:text-slate-100 mb-1.5">
+        Tải Lên Bài Giảng & Ghi Âm
+      </h3>
+      <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">
         Hỗ trợ file âm thanh (MP3, M4A, WAV), ảnh chụp bảng (JPG, PNG) và slide bài giảng (PDF).
       </p>
 
       <form onSubmit={handleUpload} className="space-y-4">
         {/* Vùng chọn file */}
-        <label className="border-2 border-dashed border-indigo-200 hover:border-indigo-400 bg-indigo-50/30 hover:bg-indigo-50/60 rounded-2xl p-8 flex flex-col items-center justify-center cursor-pointer transition">
-          <UploadCloud className="w-12 h-12 text-indigo-500 mb-3" />
-          <span className="text-sm font-semibold text-slate-700 text-center">
+        <label className="border-2 border-dashed border-indigo-200 dark:border-indigo-500/40 hover:border-indigo-400 bg-indigo-50/30 dark:bg-indigo-950/20 hover:bg-indigo-50/60 dark:hover:bg-indigo-950/35 rounded-2xl p-6 sm:p-8 flex flex-col items-center justify-center cursor-pointer transition">
+          <UploadCloud className="w-10 h-10 sm:w-12 sm:h-12 text-indigo-500 dark:text-indigo-400 mb-2.5" />
+          <span className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 text-center break-all">
             {file ? file.name : 'Nhấp để chọn file hoặc kéo thả vào đây'}
           </span>
-          <span className="text-xs text-slate-400 mt-1">
+          <span className="text-[11px] sm:text-xs text-slate-400 dark:text-slate-400 mt-1 text-center">
             {file ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : 'Âm thanh ≤19MB, Ảnh & PDF ≤4.5MB'}
           </span>
           <input
@@ -92,7 +94,7 @@ export default function UploadSection({ onUploadSuccess }) {
 
         {/* Cấu hình Webhook URL */}
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
             n8n Webhook URL (Tùy chọn - để trống sẽ dùng Demo Mock):
           </label>
           <input
@@ -100,7 +102,7 @@ export default function UploadSection({ onUploadSuccess }) {
             placeholder="https://your-n8n-instance/webhook/study-gemini-ingest"
             value={webhookUrl}
             onChange={(e) => setWebhookUrl(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
 
