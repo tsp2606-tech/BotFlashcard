@@ -1,43 +1,89 @@
+import { isPlaceholderSecret } from './telegramAuth.js';
+
+function safeParseJsonResponse(rawText) {
+  const cleaned = String(rawText || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    // Dự phòng: trích xuất khối JSON ngoài cùng nếu model chèn thêm lời dẫn
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    }
+    throw new Error('Phản hồi từ Gemini không đúng định dạng JSON hợp lệ.');
+  }
+}
+
+function normalizeStudyMaterial(parsed) {
+  const now = Date.now();
+  const rawSummary = Array.isArray(parsed?.summary) ? parsed.summary : [];
+  const rawFlashcards = Array.isArray(parsed?.flashcards) ? parsed.flashcards : [];
+
+  const summary = rawSummary
+    .filter((item) => item && typeof item.text === 'string' && item.text.trim())
+    .map((item) => ({
+      text: item.text.trim(),
+      quote: typeof item.quote === 'string' ? item.quote.trim() : ''
+    }));
+
+  const flashcards = rawFlashcards
+    .filter((c) => c && typeof c.front === 'string' && typeof c.back === 'string' && c.front.trim() && c.back.trim())
+    .slice(0, 19)
+    .map((c, idx) => ({
+      id: typeof c.id === 'string' && c.id.trim() ? c.id.trim() : `fc_${now}_${idx + 1}`,
+      front: c.front.trim(),
+      back: c.back.trim(),
+      wrong_options: Array.isArray(c.wrong_options)
+        ? c.wrong_options.filter((w) => typeof w === 'string' && w.trim()).map((w) => w.trim()).slice(0, 3)
+        : [],
+      quote: typeof c.quote === 'string' ? c.quote.trim() : ''
+    }));
+
+  return {
+    title: typeof parsed?.title === 'string' && parsed.title.trim()
+      ? parsed.title.trim().slice(0, 160)
+      : 'Bài học mới',
+    summary,
+    flashcards,
+    mcqs: [],
+    needs_review: Boolean(parsed?.needs_review),
+    warnings: Array.isArray(parsed?.warnings) ? parsed.warnings : []
+  };
+}
+
 export async function analyzeWithGemini(fileBuffer, mimeType, apiKey) {
-  if (!apiKey || apiKey === 'REPLACE_WITH_YOUR_GEMINI_API_KEY') {
+  if (isPlaceholderSecret(apiKey)) {
     return {
       title: 'Tài liệu học tập (Chế độ giả lập Demo)',
       summary: [
         {
-          text: 'Gemini API Key chưa được cấu hình trong .env. Đây là bản demo tự động.',
+          text: 'Gemini API Key chưa được cấu hình trong backend/.env. Đây là dữ liệu mẫu demo tự động.',
           quote: 'Vui lòng bổ sung GEMINI_API_KEY vào backend/.env'
         }
       ],
       flashcards: [
         {
           id: 'fc_' + Date.now() + '_1',
-          front: 'Làm thế nào để kích hoạt Gemini thật?',
-          back: 'Điền GEMINI_API_KEY vào file backend/.env để kích hoạt AI',
-          wrong_options: ['Không cần cấu hình gì', 'Chỉ cần token bot', 'Cần cài lại app'],
-          quote: 'GEMINI_API_KEY=YOUR_KEY'
+          front: 'Làm thế nào để kích hoạt Gemini AI thật?',
+          back: 'Điền GEMINI_API_KEY vào file backend/.env để kích hoạt phân tích AI.',
+          wrong_options: ['Không cần cấu hình gì', 'Chỉ cần token bot', 'Cần cài lại ứng dụng'],
+          quote: 'GEMINI_API_KEY=YOUR_GEMINI_API_KEY_HERE'
         },
         {
           id: 'fc_' + Date.now() + '_2',
-          front: 'Làm sao để xóa tài liệu và link?',
-          back: 'Gõ lệnh /xoa trong bot Telegram để xóa hết dữ liệu và hủy link.',
+          front: 'Làm sao để xóa toàn bộ tài liệu cũ trong Mini App?',
+          back: 'Gõ lệnh /xoa trong bot Telegram hoặc bấm nút xóa trên góc phải Mini App.',
+          wrong_options: ['Khởi động lại điện thoại', 'Gỡ cài đặt Telegram', 'Đổi tên file PDF'],
           quote: 'Lệnh /xoa sẽ dọn dẹp sạch cơ sở dữ liệu'
         }
       ],
-      mcqs: [
-        {
-          id: 'mcq_' + Date.now() + '_1',
-          question: 'Để kích hoạt bot Telegram với Google Gemini, bạn cần cấu hình gì?',
-          options: [
-            'Chỉ cần token Telegram',
-            'Chỉ cần GEMINI_API_KEY',
-            'Cả Telegram Bot Token và GEMINI_API_KEY',
-            'Không cần gì cả'
-          ],
-          answer_index: 2,
-          explanation: 'Bot cần Telegram Bot Token để tương tác và GEMINI_API_KEY để gọi mô hình AI phân tích tài liệu.',
-          quote: 'Hệ thống kết hợp Telegram bot và Google Gemini API'
-        }
-      ],
+      mcqs: [],
       needs_review: true,
       warnings: ['Demo Mode: Chưa cấu hình GEMINI_API_KEY thật']
     };
@@ -46,12 +92,12 @@ export async function analyzeWithGemini(fileBuffer, mimeType, apiKey) {
   const base64Data = fileBuffer.toString('base64');
 
   const systemPrompt = `Bạn là trợ lý học tập chuyên nghiệp. Hãy đọc và phân tích kỹ tài liệu đính kèm (âm thanh, hình ảnh hoặc tài liệu PDF/văn bản).
-Tạo học liệu ôn thi bằng tiếng Việt chuẩn cấu trúc JSON sau (KHÔNG dùng markdown fence như \`\`\`json, chỉ trả về JSON thuần):
+Tạo học liệu ôn thi bằng tiếng Việt theo đúng cấu trúc JSON sau (KHÔNG dùng markdown fence như \`\`\`json, chỉ trả về JSON thuần):
 {
   "title": "Tên chủ đề hoặc bài học (ngắn gọn, <= 160 ký tự)",
   "summary": [
     {
-      "text": "Nội dung tóm tắt ý chính",
+      "text": "Nội dung tóm tắt ý chính ngắn gọn, dễ hiểu",
       "quote": "Trích đoạn nguyên văn hỗ trợ từ tài liệu gốc"
     }
   ],
@@ -60,27 +106,18 @@ Tạo học liệu ôn thi bằng tiếng Việt chuẩn cấu trúc JSON sau (K
       "id": "chuỗi ngẫu nhiên",
       "front": "Câu hỏi hoặc khái niệm mặt trước",
       "back": "Đáp án đúng mặt sau",
-      "wrong_options": ["Đáp án sai 1", "Đáp án sai 2", "Đáp án sai 3"],
-      "quote": "Trích đoạn nguyên văn"
-    }
-  ],
-  "mcqs": [
-    {
-      "id": "chuỗi ngẫu nhiên",
-      "question": "Câu hỏi trắc nghiệm",
-      "options": ["Đáp án A", "Đáp án B", "Đáp án C", "Đáp án D"],
-      "answer_index": 0,
-      "explanation": "Giải thích chi tiết tại sao đáp án đúng",
-      "quote": "Trích đoạn nguyên văn"
+      "wrong_options": ["Đáp án sai hợp lý 1", "Đáp án sai hợp lý 2", "Đáp án sai hợp lý 3"],
+      "quote": "Trích đoạn nguyên văn từ tài liệu gốc"
     }
   ],
   "needs_review": true,
   "warnings": ["Các lưu ý nếu có phần mờ hoặc chưa rõ"]
 }
 Quy định nghiêm ngặt:
-- Số lượng Flashcards: Bắt buộc DƯỚI 20 thẻ (dao động từ 5 đến tối đa 18 flashcards tùy độ dài tài liệu). Mỗi thẻ phải có front, back (đáp án đúng), wrong_options (đúng 3 phương án gây nhiễu sai hợp lý) và quote.
-- Số lượng Trắc nghiệm (MCQ): Bắt buộc DƯỚI 20 câu (dao động từ 3 đến 10 câu, mỗi câu đúng 4 lựa chọn, answer_index từ 0 đến 3).
-- Quote phải là trích đoạn có thật nguyên văn từ tài liệu gốc.`;
+- Số lượng Flashcards: Dao động từ 5 đến tối đa 18 thẻ tùy độ dài tài liệu (bắt buộc DƯỚI 20 thẻ).
+- Mỗi thẻ bắt buộc có front, back (đáp án đúng), wrong_options (đúng 3 phương án gây nhiễu sai hợp lý, không trùng với back) và quote.
+- Summary: 3 đến 8 ý cốt lõi quan trọng nhất.
+- Quote phải là trích đoạn có thật từ tài liệu gốc.`;
 
   const payload = {
     contents: [
@@ -106,7 +143,8 @@ Quy định nghiêm ngặt:
 
   const models = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
   const maxAttemptsPerModel = 2;
-  const retryableStatuses = new Set([500, 502, 503, 504]);
+  const retryableStatuses = new Set([429, 500, 502, 503, 504]);
+  const requestTimeoutMs = 90000;
   let result;
   let lastError;
 
@@ -119,7 +157,7 @@ Quy định nghiêm ngặt:
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(35000)
+          signal: AbortSignal.timeout(requestTimeoutMs)
         });
 
         if (res.ok) {
@@ -128,9 +166,10 @@ Quy định nghiêm ngặt:
         }
 
         const errText = await res.text();
-        lastError = new Error(`Lỗi Gemini API (${res.status}, ${model}): ${errText}`);
+        lastError = new Error(`Lỗi Gemini API (${res.status}, ${model}): ${errText.slice(0, 240)}`);
+
+        // Nếu bị 429 quá tải ở model này, thử retry 1 lần rồi chuyển model fallback
         if (!retryableStatuses.has(res.status)) {
-          // Model này không hỗ trợ hoặc lỗi client, chuyển sang model tiếp theo
           break;
         }
       } catch (err) {
@@ -139,7 +178,7 @@ Quy định nghiêm ngặt:
 
       if (attempt === maxAttemptsPerModel) break;
 
-      const delayMs = 1500 * (2 ** (attempt - 1));
+      const delayMs = 2000 * (2 ** (attempt - 1));
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
 
@@ -151,5 +190,6 @@ Quy định nghiêm ngặt:
   const rawText = result.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!rawText) throw new Error('Gemini không trả về nội dung kết quả');
 
-  return JSON.parse(rawText.trim());
+  const parsed = safeParseJsonResponse(rawText);
+  return normalizeStudyMaterial(parsed);
 }

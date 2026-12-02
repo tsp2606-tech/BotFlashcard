@@ -13,6 +13,8 @@ backend/.env.*
 
 # Local database
 backend/data/*.json
+backend/data/*.bak
+backend/data/*.tmp
 !backend/data/study_database.example.json
 
 # Build outputs & caches
@@ -21,6 +23,7 @@ frontend/dist/
 .vite/
 frontend/.vite/
 *.log
+*.rar
 .DS_Store
 Thumbs.db
 

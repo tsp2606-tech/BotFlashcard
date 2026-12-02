@@ -55,3 +55,186 @@
   -webkit-transform: rotateY(180deg);
   transform: rotateY(180deg);
 }
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Bé Lửa Học Bá — Animation 60fps liên tục */
+@keyframes flameBodyFlicker {
+  0%, 100% {
+    transform: scale(1, 1) rotate(0deg);
+  }
+  25% {
+    transform: scale(0.95, 1.06) rotate(-2.5deg);
+  }
+  50% {
+    transform: scale(1.05, 0.95) rotate(2.5deg);
+  }
+  75% {
+    transform: scale(0.97, 1.03) rotate(-1.5deg);
+  }
+}
+
+@keyframes flameSparkFloat {
+  0% {
+    transform: translateY(3px) scale(0.45);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-11px) scale(0.15);
+    opacity: 0;
+  }
+}
+
+@keyframes flameEyeBlink {
+  0%, 44%, 48%, 100% {
+    transform: scaleY(1);
+  }
+  46% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes flameAuraBreath {
+  0%, 100% {
+    opacity: 0.32;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.65;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes flameCelebratePop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.26) translateY(-3px);
+  }
+  70% {
+    transform: scale(0.94);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.flame-body {
+  transform-origin: 24px 41px;
+  animation: flameBodyFlicker 1.35s ease-in-out infinite;
+}
+
+.flame-spark-1 {
+  animation: flameSparkFloat 1.55s ease-out infinite;
+}
+
+.flame-spark-2 {
+  animation: flameSparkFloat 1.85s ease-out 0.65s infinite;
+}
+
+.flame-spark-3 {
+  animation: flameSparkFloat 1.7s ease-out 1.15s infinite;
+}
+
+.flame-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: flameEyeBlink 3.6s ease-in-out infinite;
+}
+
+.flame-aura {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: flameAuraBreath 2s ease-in-out infinite;
+}
+
+.flame-celebrate {
+  animation: flameCelebratePop 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Hoạt ảnh 60fps cho 5 linh vật còn lại (Robot, Cú Mèo, Mèo, Rồng Con, Slime) */
+@keyframes mascotFloatY {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-3.5px); }
+}
+
+@keyframes mascotWingL {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-16deg); }
+}
+
+@keyframes mascotWingR {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(16deg); }
+}
+
+@keyframes mascotTailWag {
+  0%, 100% { transform: rotate(-10deg); }
+  50% { transform: rotate(14deg); }
+}
+
+@keyframes mascotSlimeBounce {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  35% { transform: translateY(-4.5px) scale(0.94, 1.07); }
+  65% { transform: translateY(1px) scale(1.07, 0.92); }
+}
+
+@keyframes mascotFirePuff {
+  0%, 55%, 100% { transform: translateX(0) scale(0.3); opacity: 0; }
+  68% { transform: translateX(4px) scale(1); opacity: 1; }
+  88% { transform: translateX(9px) scale(0.6); opacity: 0; }
+}
+
+@keyframes mascotOrbitSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.mascot-float {
+  animation: mascotFloatY 2.2s ease-in-out infinite;
+}
+
+.mascot-wing-l {
+  transform-box: fill-box;
+  transform-origin: right center;
+  animation: mascotWingL 1.4s ease-in-out infinite;
+}
+
+.mascot-wing-r {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: mascotWingR 1.4s ease-in-out infinite;
+}
+
+.mascot-tail {
+  transform-box: fill-box;
+  transform-origin: bottom left;
+  animation: mascotTailWag 1.3s ease-in-out infinite;
+}
+
+.mascot-slime {
+  transform-origin: 24px 40px;
+  animation: mascotSlimeBounce 1.7s ease-in-out infinite;
+}
+
+.mascot-puff {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: mascotFirePuff 2.4s ease-out infinite;
+}
+
+.mascot-orbit {
+  transform-origin: 24px 24px;
+  animation: mascotOrbitSpin 5s linear infinite;
+}

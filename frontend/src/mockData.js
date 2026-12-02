@@ -66,3 +66,44 @@ export const MOCK_LESSON = {
     }
   ]
 };
+
+export const MOCK_LESSONS = [
+  MOCK_LESSON,
+  {
+    lesson_id: "l102_tieng_anh_giao_tiep",
+    title: "Tiếng Anh Học Thuật: Từ Vựng & Cấu Trúc",
+    source_kind: "pdf",
+    created_at: "2026-11-28T09:30:00Z",
+    summary: [
+      {
+        text: "Các liên từ chuyển ý (However, Nevertheless, Consequently) giúp mạch lập luận học thuật chặt chẽ hơn.",
+        quote: "Use transitional adverbs to connect contrasting or causal ideas clearly."
+      }
+    ],
+    flashcards: [
+      {
+        id: "en_c1",
+        front: "Nghĩa của từ 'Ubiquitous' trong văn phong học thuật là gì?",
+        back: "Xuất hiện ở khắp mọi nơi, phổ biến rộng rãi.",
+        wrong_options: [
+          "Hiếm gặp và khó tìm thấy",
+          "Tạm thời và dễ biến mất",
+          "Mang tính bí mật nội bộ"
+        ],
+        quote: "Smartphones have become ubiquitous in modern university classrooms."
+      },
+      {
+        id: "en_c2",
+        front: "Cụm từ 'Mitigate the impact' mang ý nghĩa gì?",
+        back: "Giảm thiểu tác động tiêu cực của một vấn đề.",
+        wrong_options: [
+          "Làm trầm trọng thêm hậu quả",
+          "Phớt lờ hoàn toàn nguyên nhân",
+          "Sao chép nguyên văn kết quả"
+        ],
+        quote: "Early preparation helps mitigate the impact of exam stress."
+      }
+    ],
+    mcqs: []
+  }
+];

@@ -1,16 +1,17 @@
 # 📚 StudyAI - Telegram Bot & Mini App Ôn Thi Thông Minh
 
-> **Hệ thống tạo Flashcard & Trắc nghiệm tự động từ tài liệu học tập (Slide PDF, ảnh chụp bài giảng, ghi âm) bằng Google Gemini AI kết hợp Telegram Mini App.**
+> **Hệ thống tạo Flashcard & Tóm tắt bài giảng tự động từ tài liệu học tập (Slide PDF, ảnh chụp bài giảng, ghi âm) bằng Google Gemini AI kết hợp Telegram Mini App.**
 
 ---
 
 ## 🌟 Tính Năng Nổi Bật
 
 - 🤖 **Phân tích tài liệu đa phương tiện bằng AI:** Gửi trực tiếp file slide bài giảng (PDF), ảnh chụp bảng/bài tập (JPG/PNG), hoặc file ghi âm (MP3/M4A/WAV) vào bot Telegram.
-- ⚡ **Tự động trích xuất học liệu:** Google Gemini AI tự động tóm tắt ý chính kèm trích đoạn nguồn, sinh bộ thẻ **Flashcard lật 2 mặt** và câu hỏi **Trắc nghiệm 4 lựa chọn** có giải thích chi tiết.
-- 📱 **Telegram Mini App chính thức:** Mở giao diện học tập trực tiếp ngay trong Telegram (cả trên điện thoại và máy tính), không cần chuyển hướng ra trình duyệt ngoài.
-- 🔄 **Chống nghẽn & Khả năng chịu lỗi cao:** Tích hợp đa mô hình fallback (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`), timeout tự động và xử lý tác vụ bất đồng bộ.
-- 💻 **Hỗ trợ Treo máy 24/7:** Kèm sẵn kịch bản chạy tự động `start-bot.bat` và tích hợp đường hầm HTTPS cố định qua Ngrok/Cloudflare.
+- ⚡ **Tự động trích xuất học liệu:** Google Gemini AI tự động tóm tắt ý chính kèm trích đoạn nguồn và sinh bộ thẻ **Flashcard lật 2 mặt kèm 4 phương án lựa chọn**.
+- 📱 **Telegram Mini App tối ưu di động & chế độ Sáng/Tối:** Giao diện tối ưu cho điện thoại với font tiếng Việt **Be Vietnam Pro**, hỗ trợ chuyển đổi chế độ **Sáng / Tối** dịu mắt.
+- 🔐 **Bảo mật & Chống ghi đè dữ liệu:** Xác thực API bằng chữ ký HMAC-SHA256 (`Telegram.WebApp.initData` và token ký cho link ôn tập), hàng đợi ghi tuần tự + ghi file nguyên tử kèm bản sao lưu `.bak`.
+- 🔄 **Chống nghẽn & Khả năng chịu lỗi cao:** Hỗ trợ đa mô hình fallback (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-flash-latest`), retry mã `429/5xx` và timeout 90 giây.
+- 💻 **Triển khai gọn nhẹ trên 1 cổng duy nhất (Port 5000):** Backend Express phục vụ trực tiếp bản build `frontend/dist`, chạy nhanh và dễ triển khai qua `start-bot.bat` + Ngrok/Cloudflare.
 
 ---
 
@@ -20,22 +21,23 @@
 BotFlashcard/
 ├── backend/                  # Máy chủ Node.js Express & Telegram Bot Polling
 │   ├── data/                 # Cơ sở dữ liệu JSON lưu trữ học liệu
-│   ├── db.js                 # Xử lý đọc/ghi cơ sở dữ liệu
+│   ├── db.js                 # Hàng đợi ghi tuần tự, atomic write & backup
 │   ├── geminiService.js      # Kết nối và gọi Google Gemini API
-│   ├── server.js             # Express API Server (Cổng 5000)
+│   ├── telegramAuth.js       # Xác thực HMAC Telegram initData & study token
+│   ├── server.js             # Express API Server + phục vụ frontend/dist (Port 5000)
 │   ├── telegramBot.js        # Logic điều khiển Telegram Bot & Mini App
 │   ├── .env.example          # Mẫu cấu hình biến môi trường
 │   └── package.json
 │
-├── frontend/                 # Giao diện Telegram Mini App (React + Vite)
+├── frontend/                 # Giao diện Telegram Mini App (React + Vite + Tailwind v4)
 │   ├── src/
-│   │   ├── components/       # Các component Flashcard, MCQ, Upload
-│   │   ├── App.jsx           # Logic chính & tích hợp Telegram WebApp SDK
+│   │   ├── components/       # Các component Flashcard, Upload
+│   │   ├── App.jsx           # Logic chính, theme Sáng/Tối & Telegram WebApp SDK
 │   │   └── mockData.js       # Dữ liệu mẫu demo
 │   ├── vite.config.js        # Cấu hình Vite, Proxy & Server
 │   └── package.json
 │
-├── start-bot.bat             # File khởi động nhanh toàn bộ hệ thống bằng 1 click
+├── start-bot.bat             # Khởi động nhanh toàn bộ hệ thống (Production 1 cổng)
 ├── .gitignore                # Chặn các file bảo mật và thư mục rác
 └── README.md
 ```
@@ -133,27 +135,27 @@ FRONTEND_URL=https://your-domain.ngrok-free.dev
 ## ⚡ Cách Khởi Động Hệ Thống
 
 ### Cách 1: Khởi động nhanh bằng 1 click (Khuyến nghị trên Windows)
-Chỉ cần **click đúp vào file `start-bot.bat`** ở thư mục gốc. Script sẽ tự động mở 3 cửa sổ:
-1. Backend Server (Cổng 5000)
-2. Frontend Mini App (Cổng 3000)
-3. Đường hầm Ngrok kết nối ra Internet
+Chỉ cần **click đúp vào file `start-bot.bat`** ở thư mục gốc. Script sẽ tự động:
+1. Build bản production của Frontend (`frontend/dist`) nếu chưa có.
+2. Khởi chạy **1 server duy nhất (Port 5000)** phục vụ cả Backend API, Telegram Bot và Mini App.
+3. Mở đường hầm Ngrok trỏ thẳng tới cổng `5000`.
 
 ### Cách 2: Khởi động thủ công bằng Terminal
-Mở 3 cửa sổ Terminal riêng biệt:
 
-- **Terminal 1 (Backend):**
+- **Chế độ Production (1 cổng duy nhất 5000):**
   ```bash
-  cd backend
-  node server.js
+  cd frontend && npm run build
+  cd ../backend && node server.js
+  ngrok http 127.0.0.1:5000 --url=https://your-domain.ngrok-free.dev
   ```
-- **Terminal 2 (Frontend):**
+
+- **Chế độ Phát triển (Dev với Hot Reload trên cổng 3000):**
   ```bash
-  cd frontend
-  npm run dev
-  ```
-- **Terminal 3 (Tunnel ra ngoài mạng):**
-  ```bash
-  ngrok http 127.0.0.1:3000 --url=https://your-domain.ngrok-free.dev
+  # Terminal 1 (Backend cổng 5000)
+  cd backend && npm run dev
+
+  # Terminal 2 (Frontend cổng 3000, tự proxy /api sang 5000)
+  cd frontend && npm run dev
   ```
 
 ---
@@ -163,7 +165,7 @@ Mở 3 cửa sổ Terminal riêng biệt:
 | Lệnh | Chức năng |
 | :--- | :--- |
 | **`/start`** hoặc **`/app`** | Chào mừng và mở Mini App học tập |
-| **`/thongke`** | Báo cáo tổng số bài học, flashcard và câu hỏi trắc nghiệm hiện có |
+| **`/thongke`** | Báo cáo tổng số bài học, thẻ Flashcard và ý Tóm tắt hiện có |
 | **`/xoa`** | Xóa sạch toàn bộ học liệu để nạp bài học mới từ đầu |
 | **`/help`** | Xem menu hướng dẫn chi tiết cách dùng bot |
 | **Gửi file (PDF / Ảnh / Âm thanh)** | Tự động kích hoạt Gemini AI phân tích và thêm vào Mini App |
