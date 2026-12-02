@@ -1,68 +1,164 @@
-# Hướng dẫn dự án và phân công ba thành viên
+# Hướng Dẫn Cài Đặt & Chạy Dự Án StudyAI (BotFlashcard)
 
-## 1. Mục tiêu và trạng thái hiện tại
+> **Lưu ý:** Dự án này được viết bằng **Node.js (Express)** và **React (Vite + Tailwind CSS)** — sử dụng trình quản lý gói **`npm`** (không cần cài Python hay `pip`).
 
-Sinh viên gửi ảnh, PDF hoặc ghi âm cho bot Telegram; hệ thống dự kiến dùng Gemini tạo tóm tắt, flashcard và trắc nghiệm để học trong Telegram Mini App. Người 1 phụ trách tích hợp và vận hành kỹ thuật; ba người còn lại nhận nhiệm vụ ở mục 5.
+---
 
-**Bản hiện tại là nguyên mẫu local, chưa sẵn sàng cho người dùng thật.** Những tuyên bố trước đây rằng hệ thống đã hoàn chỉnh, bảo mật, chạy Mini App thực tế và xóa/hủy link hoàn toàn là chưa được kiểm chứng. Bản build frontend và bài kiểm tra database đơn giản không chứng minh luồng Telegram → Gemini → Mini App hoạt động.
+## Bước 1: Cài đặt phần mềm nền tảng
 
-## 2. Cảnh báo bắt buộc trước khi chạy
+1. **Node.js (bản 18 trở lên — bắt buộc):**
+   - Tải tại: https://nodejs.org (chọn bản **LTS**).
+   - Cài đặt bình thường (Next → Next → Finish). Node.js sẽ tự đi kèm `npm`.
+2. **Git (tùy chọn, dùng để kéo/đẩy code):** https://git-scm.com
+3. **Ngrok (chỉ cần khi muốn mở Mini App trực tiếp trên điện thoại Telegram bằng link HTTPS):**
+   - Tải tại: https://ngrok.com/download
 
-1. **Token Telegram từng được đưa vào hội thoại và lưu trong ghi chú Obsidian. Coi token đó đã lộ: chủ bot cần thu hồi/đổi token qua BotFather**, rồi tự cập nhật token mới trong `D:\LearnFullStack\StudyBackend\.env`. Không dán token mới vào chat, ảnh, báo cáo, Git hoặc tài liệu. Bản ghi nhớ cũ có thể còn chứa token; không chia sẻ ghi chú đó.
-2. **Không đưa backend ra Internet hoặc nạp dữ liệu cá nhân:** `server.js:18–45` hiện bật CORS rộng và API đọc/xóa theo user ID chưa xác thực; người khác có thể truy cập hoặc xóa dữ liệu nếu biết/đoán ID. Frontend đang dùng `initDataUnsafe` và query string, không xác minh chữ ký Telegram ở server. Cần sửa và kiểm thử xác thực Mini App, phân quyền theo chủ sở hữu trước triển khai.
-3. `/xoa` và nút xóa chưa chứng minh thu hồi phiên/link cũ; URL hiện gắn user ID và có thể trỏ lại tài khoản khi có dữ liệu mới. Chỉ thử với dữ liệu giả và bản sao database. Trước xóa dữ liệu thật cần yêu cầu xác nhận cụ thể và kiểm tra backup.
-4. `FRONTEND_URL` mặc định localhost; Mini App thực tế cần URL HTTPS truy cập được từ thiết bị Telegram. Frontend hiện gọi backend bằng `localhost:5000`, nên điện thoại không tự kết nối được máy chủ của bạn. Cần cấu hình đường dẫn API phù hợp và bảo vệ backend trước khi thử từ xa.
-5. Gemini chưa được kiểm thử thực tế; mã hiện dùng model ID cố định và có chế độ demo khi thiếu key. Người 2 phải xác minh model còn hỗ trợ, giới hạn file và cấu hình key; không dùng kết quả demo làm bằng chứng AI hoạt động.
-6. Không gửi tài liệu thật, dữ liệu nhạy cảm, gọi API có phí, mở webhook/cổng công khai hoặc kích hoạt bot trước khi chủ tài khoản phê duyệt.
+---
 
-## 3. Vị trí và chạy kiểm tra local
+## Bước 2: Cài toàn bộ thư viện tự động bằng `requires.bat`
 
-| Thành phần | Vị trí |
-|---|---|
-| Backend, bot, cấu hình riêng | `D:\LearnFullStack\StudyBackend` |
-| Database JSON khi được tạo | `D:\LearnFullStack\StudyBackend\data\study_database.json` |
-| Giao diện | `D:\_Project\ProjectNhom\frontend` |
-| Workflow n8n cũ | `D:\_Project\ProjectNhom\workflows` — không mặc định là backend của Mini App hiện tại |
+### Cách 1: Chạy tự động 1-click (Khuyến nghị trên Windows)
+1. Mở thư mục gốc của dự án `BotFlashcard`.
+2. **Click đúp vào file `requires.bat`**.
+3. Script sẽ tự động làm đủ 4 việc:
+   - Kiểm tra Node.js & npm.
+   - Cài toàn bộ thư viện cho **Backend** (`backend/node_modules`).
+   - Cài toàn bộ thư viện cho **Frontend** (`frontend/node_modules`).
+   - Build sẵn bản giao diện tối ưu (`frontend/dist`) và **tự copy `backend/.env.example` thành `backend/.env`** nếu máy bạn chưa có.
 
-Cài dependencies nếu chưa có, từ từng thư mục tương ứng: `npm install`. Kiểm tra giao diện bằng `npm run build` tại `frontend`. Kiểm tra cú pháp backend bằng `node --check server.js` và `node --check telegramBot.js` tại `StudyBackend`.
+### Cách 2: Cài thủ công bằng Terminal (nếu không dùng `requires.bat`)
+Mở PowerShell / CMD tại thư mục gốc dự án rồi chạy lần lượt:
+```bash
+cd backend
+npm install
 
-**Không chạy `node tests/test-db.mjs` trên database đang có dữ liệu thật:** test dùng ID cố định, có thao tác xóa và ghi database thật. Chỉ chạy sau khi cách ly đường dẫn dữ liệu và xác nhận test không ảnh hưởng dữ liệu người dùng.
+cd ../frontend
+npm install
+npm run build
+```
 
-Khi các vấn đề bảo mật đã được xử lý, chủ tài khoản có thể tự điền `TELEGRAM_BOT_TOKEN`, `GEMINI_API_KEY`, `PORT` và `FRONTEND_URL` trong `.env`. Không đưa giá trị bí mật vào file này. Chạy `npm start` ở `StudyBackend` **sẽ khởi động bot và kết nối Telegram**, nên chỉ thực hiện sau khi được phép. `npm run dev` trong `frontend` khởi động Vite local, không chứng minh Mini App trên điện thoại hoạt động.
+---
 
-## 4. Luồng thử nghiệm dự kiến sau khi được phép
+## Bước 3: Chỉnh sửa file `.env.example` thành `.env` và điền Key
 
-1. Dùng tài khoản thử nghiệm và tệp mẫu không chứa dữ liệu cá nhân; gửi từng loại ảnh, PDF và âm thanh vào chat riêng với bot.
-2. Theo dõi phản hồi bot, mở Mini App, kiểm tra bài học, thẻ, trắc nghiệm và trích đoạn nguồn. Đối chiếu trực tiếp tài liệu gốc: trích dẫn AI không tự chứng minh chính xác.
-3. Thử các lệnh hiện có `/start`, `/app`, `/thongke`, `/xoa`, `/help`. Lệnh xóa chỉ thử trên tài khoản/dữ liệu thử nghiệm đã được phép.
-4. Ghi thời điểm, phiên bản, loại file, kết quả thực, lỗi và bằng chứng đã che bí mật. Không dùng số liệu demo, thời gian ước lượng hoặc ảnh giả trong hồ sơ.
+### 3.1. Tạo file `backend/.env` từ `backend/.env.example`
+- Nếu bạn đã chạy `requires.bat`, file `backend/.env` đã được tạo sẵn.
+- Nếu làm thủ công:
+  - Vào thư mục `backend/`.
+  - **Copy** file `.env.example` rồi **đổi tên bản copy thành `.env`** (giữ nguyên `.env.example` để làm mẫu).
+  - Hoặc chạy nhanh bằng Terminal:
+    ```bash
+    copy backend\.env.example backend\.env
+    ```
 
-## 5. Phân công ba người còn lại
+---
 
-### Người 2 — AI, prompt và API
+### 3.2. Cách lấy **Telegram Bot Token** (`TELEGRAM_BOT_TOKEN`)
+1. Mở ứng dụng **Telegram**, tìm kiếm **`@BotFather`** (tài khoản có dấu tích xanh chính thức).
+2. Nhấn **Start** rồi gửi lệnh:
+   ```text
+   /newbot
+   ```
+3. Nhập **tên hiển thị** cho bot (ví dụ: `StudyAI Flashcard`).
+4. Nhập **username** cho bot — bắt buộc kết thúc bằng chữ `bot` (ví dụ: `studyai_flashcard_bot`).
+5. `@BotFather` sẽ gửi lại đoạn **HTTP API Token** có dạng:
+   ```text
+   1234567890:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+   ```
+   → Copy chính xác chuỗi này để dán vào `TELEGRAM_BOT_TOKEN`.
 
-- **Ngày 1:** Kiểm tra tài liệu Gemini hiện hành, model có thể sử dụng, định dạng/giới hạn file, quyền dữ liệu và chi phí; phối hợp Người 1 xác định schema đầu ra. Không chia sẻ key.
-- **Ngày 2:** Viết prompt chép/đọc nguồn và prompt tóm tắt, flashcard, **5–10 câu trắc nghiệm**, kèm trích đoạn nguồn và nhãn “cần kiểm tra”; ghi rõ thay đổi từng phiên bản vào **File 3 — Prompt Log**. Đối chiếu schema với Người 1; số câu trong nguyên mẫu hiện tại chưa khớp yêu cầu cuộc thi.
-- **Ngày 3:** Hoàn thiện **File 4 — Bản kê khai công cụ/API**, model thực dùng, mục đích, chi phí/quyền riêng tư và hạn chế. Bàn giao prompt, schema, các trường hợp thiếu nguồn và minh chứng kiểm thử cho Người 1 và 3.
-- **Nghiệm thu:** Prompt Log có phiên bản, lý do thay đổi và kết quả thật; File 4 không chứa bí mật; không khẳng định quote chính xác khi chưa đối chiếu nguồn.
+---
 
-### Người 3 — Dữ liệu và kiểm thử
+### 3.3. Cách lấy **Google Gemini API Key** (`GEMINI_API_KEY`)
+1. Truy cập **Google AI Studio**: https://aistudio.google.com/apikey
+2. Đăng nhập bằng tài khoản Google (Gmail).
+3. Bấm nút **Create API key** → chọn project (hoặc tạo mới) → bấm **Copy**.
+4. Chuỗi API Key có dạng:
+   ```text
+   AIzaSyxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+   ```
+   → Copy chuỗi này để dán vào `GEMINI_API_KEY`.
 
-- **Ngày 1:** Chuẩn bị dữ liệu giảng dạy thật được phép sử dụng, đã ẩn danh; chọn tối thiểu một mẫu phù hợp mỗi loại muốn công bố; chỉ gửi lên dịch vụ sau khi có phê duyệt.
-- **Ngày 2:** Bấm giờ quy trình thủ công theo cùng phạm vi nội dung; phối hợp Người 1 chạy hệ thống thật sau khi khắc phục bảo mật. Đối chiếu transcript/OCR, nguồn, từng thẻ và đáp án; ghi cả lỗi và trường hợp không xử lý được.
-- **Ngày 3:** Hoàn thành **File 6 — Dữ liệu thử nghiệm & kết quả**: mô tả mẫu, cách đo, bảng thời gian, số câu/thẻ đúng trên tổng được chấm, tiêu chí đúng và hạn chế. Bàn giao số liệu kiểm chứng cho Người 4 điền File 1.
-- **Nghiệm thu:** Mọi số có nguồn và phép tính rõ; không tính dữ liệu mock là kết quả thật; không công bố thông tin cá nhân hoặc khóa.
+---
 
-### Người 4 — Điều phối, hồ sơ và video
+### 3.4. Điền thông tin vào file `backend/.env`
+Mở file `backend/.env` bằng Notepad hoặc VS Code và sửa lại các giá trị sau:
 
-- **Ngày 1:** Chốt timeline ba ngày, tiêu chí hoàn thành, theo dõi các phụ thuộc: Người 1 hoàn thiện bảo mật/tích hợp; Người 2 chốt prompt; Người 3 chuẩn bị dữ liệu.
-- **Ngày 2:** Thu kết quả kiểm thử thật, kiểm tra quyền dùng dữ liệu; theo dõi rủi ro về tài khoản, API, triển khai HTTPS và bằng chứng 6 ảnh cấu hình đã che bí mật.
-- **Ngày 3:** Điền thông tin đội, số liệu đã xác minh và link video vào **Hồ sơ Mẫu 2 / File 1**, xuất PDF **không quá 12 trang**; quay và dựng video demo **không quá 7 phút**; kiểm tra âm thanh, hiển thị Mini App và che bí mật trước khi nộp.
-- **Nghiệm thu:** Hồ sơ và video tuân thủ giới hạn, chỉ trình bày tính năng đã chạy thật; Người 4 chịu trách nhiệm nộp bài.
+```ini
+# Telegram Bot Token (Dán token lấy từ @BotFather ở bước 3.2)
+TELEGRAM_BOT_TOKEN=1234567890:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
-## 6. Bàn giao và phụ thuộc
+# Google Gemini API Key (Dán key lấy từ Google AI Studio ở bước 3.3)
+GEMINI_API_KEY=AIzaSyxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
-- Người 1: sau khi khắc phục các rủi ro mục 2, bàn giao cấu hình, workflow/kiến trúc thực tế và 6 ảnh thật trong File 5; nếu đã chuyển từ n8n sang backend Node, phải ghi đúng kiến trúc và kiểm tra quy định cuộc thi.
-- Người 2 → Người 1, 3: prompt/schema được duyệt và giới hạn API.
-- Người 3 → Người 4: bảng đo và số liệu đã kiểm chứng.
-- Người 4: tập hợp File 1, 3, 4, 5, 6 và video; không công bố tính năng chưa thử nghiệm.
+# Môi trường chạy:
+# - production: chế độ chạy thật (bật bảo mật xác thực Telegram & token)
+# - development: chế độ phát triển thử nghiệm trên máy tính
+NODE_ENV=production
+
+# Cổng chạy Server (phục vụ chung cả Backend API lẫn Mini App)
+PORT=5000
+
+# Đường dẫn giao diện Mini App:
+# - Nếu chỉ test trên máy tính: http://localhost:5000
+# - Nếu mở Mini App trên điện thoại Telegram: dán link HTTPS từ Ngrok (ví dụ bên dưới)
+FRONTEND_URL=https://ten-mien-cua-ban.ngrok-free.dev
+```
+
+> **Cảnh báo bảo mật:** Tuyệt đối **không chia sẻ** file `backend/.env` lên GitHub, ảnh chụp màn hình hay nhóm chat. File `.gitignore` đã tự chặn không cho commit `backend/.env`.
+
+---
+
+## Bước 4: Cấu hình link HTTPS để mở Mini App trên điện thoại Telegram *(tùy chọn)*
+
+Telegram **bắt buộc** Mini App phải chạy qua đường dẫn **HTTPS**.
+
+1. Đăng ký tài khoản miễn phí tại https://ngrok.com.
+2. Vào mục **Domains** để tạo 1 tên miền tĩnh miễn phí (dạng `xxx.ngrok-free.dev`).
+3. Lấy **Authtoken** trên trang Ngrok rồi chạy 1 lần trong Terminal:
+   ```bash
+   ngrok config add-authtoken <AUTHTOKEN_CUA_BAN>
+   ```
+4. Dán link `https://xxx.ngrok-free.dev` vào dòng `FRONTEND_URL=` trong file `backend/.env` và sửa lại domain tương ứng trong file `start-bot.bat` (dòng `ngrok http 127.0.0.1:5000 --url=...`).
+5. Khi chạy bot, bot sẽ **tự động đăng ký nút "📖 Mở Mini App"** ở góc dưới khung chat Telegram.
+
+---
+
+## Bước 5: Khởi động hệ thống
+
+### Cách 1: Chạy 1-click trên Windows (Chế độ Production — 1 cổng 5000)
+- Click đúp vào file **`start-bot.bat`** ở thư mục gốc.
+- Hệ thống tự chạy chung **Backend API + Telegram Bot + Giao diện Mini App** trên cổng **`5000`** và mở đường hầm Ngrok trỏ thẳng vào cổng `5000`.
+
+### Cách 2: Chạy thủ công trên máy tính (không cần Ngrok)
+```bash
+cd backend
+node server.js
+```
+Sau đó mở trình duyệt tại: **http://localhost:5000**
+
+*(Nếu bạn đang chỉnh sửa giao diện Frontend và cần Hot Reload, mở thêm 1 Terminal khác chạy `cd frontend && npm run dev` rồi truy cập `http://localhost:3000`.)*
+
+---
+
+## Bước 6: Sử dụng Bot Telegram
+
+Gửi trực tiếp **ảnh bài tập/bảng (JPG/PNG)**, **slide/tài liệu (PDF)** hoặc **file ghi âm (MP3/M4A/WAV ≤ 20MB)** vào chat với bot. AI sẽ tự phân tích và tạo Flashcard + Tóm tắt.
+
+| Lệnh | Chức năng |
+| :--- | :--- |
+| `/start` hoặc `/app` | Mở Mini App ôn tập Flashcard & Tóm tắt |
+| `/thongke` | Xem số bài học, tiến độ thuộc bài (SRS) và chuỗi ngày học |
+| `/chiase` | Tạo link chia sẻ chỉ-xem cho cả lớp / nhóm học |
+| `/nhacon` | Bật/tắt nhắc ôn bài tự động theo lịch SRS (`/nhacon bat` hoặc `/nhacon tat`) |
+| `/xoa` | Xóa toàn bộ dữ liệu học liệu để bắt đầu lại |
+| `/help` | Xem hướng dẫn nhanh ngay trên Telegram |
+
+---
+
+## Xử lý nhanh một số lỗi hay gặp
+
+- **Lỗi `'node' is not recognized`:** Máy chưa cài Node.js hoặc chưa mở lại cửa sổ Terminal sau khi cài.
+- **Bot báo chế độ giả lập Demo:** Bạn chưa thay `YOUR_GEMINI_API_KEY_HERE` trong `backend/.env` bằng API Key thật, hoặc chưa khởi động lại server sau khi sửa `.env`.
+- **Nút Mở Mini App không hiện trong Telegram:** Kiểm tra `FRONTEND_URL` trong `backend/.env` đã bắt đầu bằng `https://` chưa (Telegram không cho gắn link `http://localhost` vào nút Mini App).
+- **Vừa sửa giao diện Frontend nhưng cổng 5000 chưa đổi:** Chạy lại `cd frontend && npm run build` để cập nhật bản build mới trong `frontend/dist`.
