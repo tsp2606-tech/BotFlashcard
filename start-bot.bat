@@ -55,7 +55,7 @@ echo [1/3] Da co san ban build Frontend - frontend\dist.
 :start_server
 echo.
 echo [2/3] Dang khoi dong Server Tong - Backend API + Mini App + Bot tren Port 5000...
-start "StudyAI Server - Port 5000" /D "%~dp0backend" cmd /k "set NODE_ENV=production && node server.js"
+start "StudyAI Server - Port 5000" /D "%~dp0backend" cmd /k "set "NODE_ENV=production" && node server.js"
 
 :: Doc domain HTTPS tu FRONTEND_URL trong backend\.env (neu co), mac dinh dung domain cua du an
 set "NGROK_URL=https://stretch-thirsting-creasing.ngrok-free.dev"

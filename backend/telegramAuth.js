@@ -104,17 +104,40 @@ export function verifyStudyToken(userId, token, botToken) {
 /**
  * Kiểm tra request có xuất phát trực tiếp từ máy local (không đi qua proxy/ngrok ngoài Internet).
  */
+function isLoopbackAddress(addr) {
+  const ip = String(addr || '').trim().toLowerCase();
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
+function extractHostname(hostHeader) {
+  const raw = String(hostHeader || '').trim().toLowerCase();
+  if (!raw) return '';
+  if (raw.startsWith('[')) {
+    const end = raw.indexOf(']');
+    return end > 0 ? raw.slice(1, end) : raw;
+  }
+  return raw.split(':')[0];
+}
+
 export function isLocalRequest(req) {
-  // Nếu đi qua ngrok hoặc reverse proxy công khai thì không coi là local
-  if (req.headers['x-forwarded-host'] || req.headers['x-forwarded-for']) {
-    const fwdHost = String(req.headers['x-forwarded-host'] || '');
-    const isFwdLocal = fwdHost.startsWith('localhost') || fwdHost.startsWith('127.0.0.1');
-    if (!isFwdLocal) return false;
+  // Nếu có header proxy (ngrok, Cloudflare, Nginx...) -> chỉ coi là local khi cả forwarded host và client IP đều là loopback
+  const fwdHostHeader = req.headers['x-forwarded-host'];
+  const fwdForHeader = req.headers['x-forwarded-for'];
+  if (fwdHostHeader) {
+    const fwdHost = extractHostname(String(fwdHostHeader).split(',')[0]);
+    if (fwdHost !== 'localhost' && fwdHost !== '127.0.0.1' && fwdHost !== '::1') {
+      return false;
+    }
+  }
+  if (fwdForHeader) {
+    const firstForwardedIp = String(fwdForHeader).split(',')[0].trim();
+    if (!isLoopbackAddress(firstForwardedIp)) {
+      return false;
+    }
   }
 
-  const host = String(req.headers.host || '').split(':')[0].toLowerCase();
+  const host = extractHostname(req.headers.host);
   const ip = String(req.socket?.remoteAddress || '');
-  const isLoopbackIp = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
-  const isLocalHost = host === 'localhost' || host === '127.0.0.1';
-  return isLoopbackIp && isLocalHost;
+  const isLocalHost = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  return isLoopbackAddress(ip) && isLocalHost;
 }

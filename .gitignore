@@ -29,3 +29,6 @@ Thumbs.db
 
 # Executables
 ngrok.exe
+
+# Design mockups / scratch
+.stitch/

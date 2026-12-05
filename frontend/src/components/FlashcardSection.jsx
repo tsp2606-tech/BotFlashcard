@@ -8,8 +8,6 @@ import {
   RotateCcw,
   Sparkles,
   Trophy,
-  ListChecks,
-  Layers,
   Flame,
   Lightbulb
 } from 'lucide-react';
@@ -17,7 +15,8 @@ import {
 function getSrsPriority(card, srsProgress, nowMs) {
   const p = srsProgress?.[String(card.id)];
   if (!p) return 2; // Thẻ mới
-  const isDue = p.nextReviewAt ? new Date(p.nextReviewAt).getTime() <= nowMs : false;
+  const dueIso = p.due_at || p.nextReviewAt;
+  const isDue = dueIso ? new Date(dueIso).getTime() <= nowMs : false;
   if (p.level !== 'mastered' && isDue) return 0; // Hay quên + đến hạn -> ưu tiên cao nhất
   if (p.level !== 'mastered') return 1; // Đang nhớ
   if (isDue) return 3; // Đã thuộc nhưng đến hạn ôn lại
@@ -31,10 +30,22 @@ function sortDeckBySrs(cards, srsProgress) {
     const pa = getSrsPriority(a, srsProgress, nowMs);
     const pb = getSrsPriority(b, srsProgress, nowMs);
     if (pa !== pb) return pa - pb;
-    const wa = Number(srsProgress?.[String(a.id)]?.wrongCount) || 0;
-    const wb = Number(srsProgress?.[String(b.id)]?.wrongCount) || 0;
+    const wa = Number(srsProgress?.[String(a.id)]?.wrong_count ?? srsProgress?.[String(a.id)]?.wrongCount) || 0;
+    const wb = Number(srsProgress?.[String(b.id)]?.wrong_count ?? srsProgress?.[String(b.id)]?.wrongCount) || 0;
     return wb - wa;
   });
+}
+
+function buildInitialSession(cards, srsProgress, focusCardIds) {
+  const sorted = sortDeckBySrs(cards, srsProgress);
+  if (Array.isArray(focusCardIds) && focusCardIds.length > 0) {
+    const focusSet = new Set(focusCardIds.map(String));
+    const focused = sorted.filter((c) => focusSet.has(String(c.id)));
+    if (focused.length > 0) {
+      return { deck: focused, isFocusedSubset: focused.length < sorted.length };
+    }
+  }
+  return { deck: sorted, isFocusedSubset: false };
 }
 
 function getInitialStudyMode() {
@@ -51,21 +62,22 @@ function getMasteryBadge(progress) {
   if (!progress) {
     return {
       label: 'Mới',
-      cls: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700'
+      cls: 'bg-stitch-low dark:bg-slate-800 text-stitch-muted dark:text-slate-300'
     };
   }
-  const isDue = progress.nextReviewAt && new Date(progress.nextReviewAt).getTime() <= Date.now();
+  const dueIso = progress.due_at || progress.nextReviewAt;
+  const isDue = dueIso && new Date(dueIso).getTime() <= Date.now();
   if (progress.level === 'mastered') {
     return {
       label: isDue ? 'Ôn lại' : 'Đã thuộc',
       cls: isDue
-        ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
-        : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+        ? 'bg-stitch-tertiary-fixed dark:bg-amber-500/20 text-[#653e00] dark:text-amber-300'
+        : 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300'
     };
   }
   return {
     label: isDue ? 'Cần ôn' : 'Đang nhớ',
-    cls: 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
+    cls: 'bg-stitch-tertiary-fixed dark:bg-amber-500/20 text-[#653e00] dark:text-amber-300'
   };
 }
 
@@ -73,12 +85,20 @@ export default function FlashcardSection({
   cards,
   mcqs = [],
   srsProgress = {},
+  focusCardIds = null,
+  focusSessionKey = 0,
+  onClearFocus,
   onCardReview,
   onReviewFinish
 }) {
   const [studyMode, setStudyMode] = useState(getInitialStudyMode); // 'quiz' | 'swipe'
-  const [sessionCards, setSessionCards] = useState(() => sortDeckBySrs(cards, srsProgress));
+  const [sessionCards, setSessionCards] = useState(
+    () => buildInitialSession(cards, srsProgress, focusCardIds).deck
+  );
   const [isRetryRound, setIsRetryRound] = useState(false);
+  const [isFocusedSubset, setIsFocusedSubset] = useState(
+    () => buildInitialSession(cards, srsProgress, focusCardIds).isFocusedSubset
+  );
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
   const [selectedOption, setSelectedOption] = useState(null);
@@ -95,9 +115,11 @@ export default function FlashcardSection({
   const srsRef = useRef(srsProgress);
   srsRef.current = srsProgress;
 
-  // Khởi tạo lại bộ thẻ ưu tiên theo SRS mỗi khi đổi bài học (cards thay đổi)
+  // Khởi tạo lại bộ thẻ ưu tiên theo SRS khi đổi bài học hoặc chọn thẻ cần ôn từ Báo cáo
   useEffect(() => {
-    setSessionCards(sortDeckBySrs(cards, srsRef.current));
+    const init = buildInitialSession(cards, srsRef.current, focusCardIds);
+    setSessionCards(init.deck);
+    setIsFocusedSubset(init.isFocusedSubset);
     setIsRetryRound(false);
     setCurrentIndex(0);
     setIsFlipped(false);
@@ -108,7 +130,7 @@ export default function FlashcardSection({
     setCompleted(false);
     setDragOffsetX(0);
     setIsDragging(false);
-  }, [cards]);
+  }, [cards, focusSessionKey, focusCardIds]);
 
   const handleModeChange = (mode) => {
     if (mode === studyMode) return;
@@ -132,7 +154,7 @@ export default function FlashcardSection({
   const options = useMemo(() => {
     if (!current || studyMode !== 'quiz') return [];
     const correctText = current.back;
-    let wrongPool = [];
+    const wrongPool = [];
 
     if (Array.isArray(current.wrong_options) && current.wrong_options.length > 0) {
       wrongPool.push(...current.wrong_options);
@@ -187,7 +209,7 @@ export default function FlashcardSection({
 
   if (!Array.isArray(cards) || cards.length === 0) {
     return (
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 border border-slate-200/80 dark:border-slate-800 text-center text-sm text-slate-500 dark:text-slate-400 max-w-xl mx-auto">
+      <div className="bg-stitch-card dark:bg-[#1e293b] rounded-2xl p-8 hairline-card text-center text-sm text-stitch-muted dark:text-slate-400 max-w-xl mx-auto">
         Chưa có thẻ flashcard nào. Hãy gửi tài liệu qua Telegram Bot để bắt đầu nhé!
       </div>
     );
@@ -313,8 +335,10 @@ export default function FlashcardSection({
 
   // Bắt đầu lại toàn bộ bộ thẻ (sắp xếp lại ưu tiên SRS)
   const handleRestartAll = () => {
+    onClearFocus?.();
     setSessionCards(sortDeckBySrs(cards, srsProgress));
     setIsRetryRound(false);
+    setIsFocusedSubset(false);
     setCurrentIndex(0);
     setIsFlipped(false);
     setSelectedOption(null);
@@ -330,6 +354,7 @@ export default function FlashcardSection({
     if (missedCards.length === 0) return;
     setSessionCards([...missedCards]);
     setIsRetryRound(true);
+    setIsFocusedSubset(false);
     setCurrentIndex(0);
     setIsFlipped(false);
     setSelectedOption(null);
@@ -355,78 +380,90 @@ export default function FlashcardSection({
 
     return (
       <div className="max-w-xl mx-auto space-y-4">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-7 border border-slate-200/80 dark:border-slate-800 shadow-xs text-center">
+        <div className="bg-stitch-card dark:bg-[#1e293b] rounded-2xl p-5 sm:p-7 hairline-card text-center">
           <div className="w-14 h-14 sm:w-16 sm:h-16 bg-emerald-100 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 rounded-full flex items-center justify-center mx-auto mb-3.5">
             <Trophy className="w-7 h-7 sm:w-8 sm:h-8" />
           </div>
-          <h3 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-50 mb-1">
-            {isRetryRound ? 'Hoàn Thành Ôn Lại Thẻ Sai!' : 'Hoàn Thành Ôn Luyện!'}
+          <h3 className="text-xl sm:text-2xl font-bold text-stitch-ink dark:text-slate-50 mb-1">
+            {isRetryRound
+              ? 'Hoàn Thành Ôn Lại Thẻ Sai!'
+              : isFocusedSubset
+              ? 'Hoàn Thành Thẻ Trọng Tâm!'
+              : 'Hoàn Thành Ôn Luyện!'}
           </h3>
-          <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm mb-5 leading-relaxed">
+          <p className="text-stitch-muted dark:text-slate-400 text-xs sm:text-sm mb-5 leading-relaxed">
             {cheerText}
           </p>
 
-          <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 rounded-2xl p-4 sm:p-5 mb-4">
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+          <div className="bg-stitch-low dark:bg-slate-800/80 rounded-2xl p-4 sm:p-5 mb-4">
+            <span className="text-[11px] font-bold text-stitch-muted dark:text-slate-400 uppercase tracking-wider">
               Độ chính xác lượt này
             </span>
-            <div className="text-3xl sm:text-4xl font-extrabold text-indigo-600 dark:text-indigo-400 mt-1">
+            <div className="text-3xl sm:text-4xl font-extrabold text-stitch-primary dark:text-indigo-400 mt-1 tabular-nums">
               {stats.correct} / {total}
             </div>
-            <p className="text-xs text-slate-400 dark:text-slate-400 mt-1">
+            <p className="text-xs text-stitch-muted dark:text-slate-400 mt-1">
               Đạt {percentage}% điểm ghi nhớ • Tiến độ SRS đã được tự động lưu
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 mb-5">
-            <div className="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-100 dark:border-emerald-800/50 rounded-xl p-3">
+          <div className="grid grid-cols-2 gap-3 mb-5 tabular-nums">
+            <div className="bg-[#ecfdf5] dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/50 rounded-xl p-3">
               <span className="text-xs text-emerald-700 dark:text-emerald-300 font-semibold">Đã nhớ</span>
-              <p className="text-2xl font-extrabold text-emerald-800 dark:text-emerald-200 mt-0.5">{stats.correct}</p>
+              <p className="text-2xl font-extrabold text-emerald-800 dark:text-emerald-200 mt-0.5">
+                {stats.correct}
+              </p>
             </div>
-            <div className="bg-rose-50 dark:bg-rose-950/50 border border-rose-100 dark:border-rose-800/50 rounded-xl p-3">
-              <span className="text-xs text-rose-700 dark:text-rose-300 font-semibold">Chưa nhớ / Sai</span>
-              <p className="text-2xl font-extrabold text-rose-800 dark:text-rose-200 mt-0.5">{stats.wrong}</p>
+            <div className="bg-rose-50 dark:bg-rose-950/50 border border-rose-200/70 dark:border-rose-800/50 rounded-xl p-3">
+              <span className="text-xs text-rose-700 dark:text-rose-300 font-semibold">
+                Chưa nhớ / Sai
+              </span>
+              <p className="text-2xl font-extrabold text-rose-800 dark:text-rose-200 mt-0.5">
+                {stats.wrong}
+              </p>
             </div>
           </div>
 
           <div className="space-y-2.5">
             {missedCards.length > 0 && (
               <button
+                type="button"
                 onClick={handleRetryMissed}
-                className="w-full py-3.5 px-4 bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 active:scale-[0.99] text-white font-bold text-sm rounded-xl transition shadow-md shadow-rose-500/20 flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3.5 px-4 bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 active:scale-[0.98] text-white font-bold text-sm rounded-xl transition shadow-sm shadow-rose-500/20 flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Flame className="w-4 h-4" />
+                <Flame className="w-4 h-4 shrink-0" />
                 <span>Ôn lại ngay {missedCards.length} thẻ chưa nhớ</span>
               </button>
             )}
 
             <button
+              type="button"
               onClick={handleRestartAll}
-              className={`w-full py-3 px-4 font-semibold text-sm rounded-xl transition flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] ${
+              className={`w-full py-3.5 px-4 font-semibold text-sm rounded-xl transition flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] ${
                 missedCards.length > 0
-                  ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
-                  : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
+                  ? 'bg-stitch-low hover:bg-stitch-container dark:bg-slate-800 dark:hover:bg-slate-700 text-stitch-ink dark:text-slate-200'
+                  : 'bg-stitch-indigo hover:bg-stitch-primary text-white shadow-xs'
               }`}
             >
-              <RotateCcw className="w-4 h-4" />
-              <span>Luyện Tập Lại Toàn Bộ ({cards.length} thẻ)</span>
+              <RotateCcw className="w-4 h-4 shrink-0" />
+              <span>Luyện Tập Toàn Bộ ({cards.length} thẻ)</span>
             </button>
           </div>
         </div>
 
         {/* Overview chi tiết các thẻ chưa nhớ / làm sai kèm đáp án & gợi ý nguồn */}
         {missedCards.length > 0 && (
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-rose-200/80 dark:border-rose-900/50 shadow-xs space-y-3.5">
+          <div className="bg-stitch-card dark:bg-[#1e293b] rounded-2xl p-4 sm:p-6 border border-rose-200/80 dark:border-rose-900/50 space-y-3.5">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
                 <Lightbulb className="w-4 h-4" />
               </div>
               <div>
-                <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                <h4 className="text-sm sm:text-base font-bold text-stitch-ink dark:text-slate-100">
                   Tổng Hợp {missedCards.length} Câu Bạn Chưa Nhớ
                 </h4>
-                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
-                  Xem nhanh đáp án chuẩn & gợi ý trích nguồn trước khi ôn lại
+                <p className="text-[11px] sm:text-xs text-stitch-muted dark:text-slate-400">
+                  Xem nhanh đáp án chuẩn &amp; gợi ý trích nguồn trước khi ôn lại
                 </p>
               </div>
             </div>
@@ -435,18 +472,18 @@ export default function FlashcardSection({
               {missedCards.map((card, idx) => (
                 <div
                   key={card.id || idx}
-                  className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 space-y-2"
+                  className="p-3.5 rounded-xl bg-stitch-low/70 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 space-y-2"
                 >
                   <div className="flex items-start gap-2">
                     <span className="w-5 h-5 rounded-md bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
                       {idx + 1}
                     </span>
-                    <p className="text-[13.5px] sm:text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                    <p className="text-[13.5px] sm:text-sm font-bold text-stitch-ink dark:text-slate-100 leading-snug break-words">
                       {card.front}
                     </p>
                   </div>
 
-                  <div className="ml-7 p-2.5 rounded-lg bg-emerald-50/90 dark:bg-emerald-950/45 border border-emerald-200/70 dark:border-emerald-800/50">
+                  <div className="ml-7 p-2.5 rounded-lg bg-[#ecfdf5] dark:bg-emerald-950/45 border border-emerald-200/70 dark:border-emerald-800/50">
                     <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 mb-0.5">
                       Đáp án đúng
                     </span>
@@ -456,8 +493,8 @@ export default function FlashcardSection({
                   </div>
 
                   {card.quote && (
-                    <div className="ml-7 border-l-2 border-indigo-400 dark:border-indigo-500 pl-2.5 text-[11.5px] text-slate-600 dark:text-slate-300 italic leading-relaxed break-words">
-                      Gợi ý từ tài liệu: "{card.quote}"
+                    <div className="ml-7 border-l-2 border-stitch-indigo dark:border-indigo-400 pl-2.5 text-[11.5px] text-stitch-muted dark:text-slate-300 italic leading-relaxed break-words">
+                      Gợi ý từ tài liệu: &ldquo;{card.quote}&rdquo;
                     </div>
                   )}
                 </div>
@@ -479,82 +516,86 @@ export default function FlashcardSection({
 
   return (
     <div className="max-w-xl mx-auto space-y-4">
-      {/* Thanh chuyển 2 chế độ học Flashcard */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="grid grid-cols-2 gap-1 bg-slate-200/70 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700/70 w-full">
-          <button
-            onClick={() => handleModeChange('quiz')}
-            className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-              studyMode === 'quiz'
-                ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <ListChecks className="w-3.5 h-3.5 shrink-0" />
-            <span>Chọn 4 đáp án</span>
-          </button>
-          <button
-            onClick={() => handleModeChange('swipe')}
-            className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-              studyMode === 'swipe'
-                ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5 shrink-0" />
-            <span>Tự nhớ & Vuốt</span>
-          </button>
-        </div>
-      </div>
+      {/* 1. Study Mode Switcher */}
+      <section className="p-1 rounded-xl bg-stitch-low dark:bg-[#1e293b] grid grid-cols-2 gap-1 border border-transparent dark:border-[#334155]">
+        <button
+          type="button"
+          onClick={() => handleModeChange('quiz')}
+          className={`min-h-[44px] px-3 rounded-lg text-[13.5px] transition-all flex items-center justify-center cursor-pointer ${
+            studyMode === 'quiz'
+              ? 'bg-stitch-card dark:bg-[#334155] text-stitch-primary dark:text-indigo-300 font-semibold shadow-xs'
+              : 'text-stitch-muted dark:text-slate-400 font-medium hover:text-stitch-ink dark:hover:text-slate-200'
+          }`}
+        >
+          Chọn 4 đáp án
+        </button>
+        <button
+          type="button"
+          onClick={() => handleModeChange('swipe')}
+          className={`min-h-[44px] px-3 rounded-lg text-[13.5px] transition-all flex items-center justify-center cursor-pointer ${
+            studyMode === 'swipe'
+              ? 'bg-stitch-card dark:bg-[#334155] text-stitch-primary dark:text-indigo-300 font-semibold shadow-xs'
+              : 'text-stitch-muted dark:text-slate-400 font-medium hover:text-stitch-ink dark:hover:text-slate-200'
+          }`}
+        >
+          Tự nhớ &amp; Vuốt
+        </button>
+      </section>
 
-      {/* Nhãn thông báo nếu đang ở lượt ôn lại câu sai */}
-      {isRetryRound && (
-        <div className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700/50 text-amber-800 dark:text-amber-300 text-xs font-semibold flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5">
-            <Flame className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            <span>Đang ôn lại {safeCards.length} thẻ chưa nhớ</span>
+      {/* Nhãn thông báo nếu đang ở lượt ôn lại câu sai hoặc ôn trọng tâm từ Báo cáo */}
+      {(isRetryRound || isFocusedSubset) && (
+        <div className="px-3.5 py-2 rounded-xl bg-stitch-tertiary-fixed/70 dark:bg-amber-950/45 border border-amber-300/70 dark:border-amber-700/50 text-[#2a1700] dark:text-amber-300 text-xs font-semibold flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 min-w-0">
+            <Flame className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span className="truncate">
+              {isRetryRound
+                ? `Đang ôn lại ${safeCards.length} thẻ chưa nhớ`
+                : `Đang ôn trọng tâm ${safeCards.length} thẻ cần củng cố`}
+            </span>
           </span>
           <button
+            type="button"
             onClick={handleRestartAll}
-            className="text-[11px] underline hover:opacity-80 cursor-pointer shrink-0"
+            className="text-[11px] font-bold underline hover:opacity-80 cursor-pointer shrink-0 whitespace-nowrap"
           >
-            Về toàn bộ
+            Tất cả ({cards.length})
           </button>
         </div>
       )}
 
-      {/* Thanh tiến trình */}
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-          <span className="font-bold text-slate-700 dark:text-slate-200">
+      {/* 2. Progress Indicator */}
+      <section className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[14px] font-bold text-stitch-ink dark:text-slate-100 tabular-nums">
             Thẻ {currentIndex + 1} / {safeCards.length}
           </span>
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <span className="text-emerald-700 dark:text-emerald-300 font-semibold bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/70 dark:border-emerald-500/25 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs">
+          <div className="flex items-center gap-2 tabular-nums">
+            <span className="px-2.5 py-0.5 rounded-full bg-stitch-primary-fixed dark:bg-indigo-500/20 text-stitch-on-primary-fixed dark:text-indigo-200 text-[11px] font-bold">
               ✓ Nhớ: {stats.correct}
             </span>
-            <span className="text-rose-600 dark:text-rose-300 font-semibold bg-rose-50 dark:bg-rose-500/15 border border-rose-200/70 dark:border-rose-500/25 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs">
+            <span className="px-2.5 py-0.5 rounded-full bg-stitch-error-container dark:bg-rose-500/20 text-stitch-on-error-container dark:text-rose-300 text-[11px] font-bold">
               ✗ Ôn lại: {stats.wrong}
             </span>
           </div>
         </div>
 
-        <div className="w-full bg-slate-200/80 dark:bg-slate-800 rounded-full h-1.5 sm:h-2 overflow-hidden">
+        <div className="w-full h-2 rounded-full bg-stitch-container dark:bg-[#334155] overflow-hidden">
           <div
-            className="bg-gradient-to-r from-indigo-500 to-violet-500 h-full rounded-full transition-all duration-300"
+            className="bg-stitch-indigo h-full rounded-full transition-all duration-300"
             style={{ width: `${((currentIndex + 1) / safeCards.length) * 100}%` }}
-          ></div>
+          />
         </div>
-      </div>
+      </section>
 
-      {/* Thẻ Flashcard 3D (hỗ trợ cả lật thẻ + kéo vuốt trái/phải ở chế độ Tự nhớ & Vuốt) */}
+      {/* 3. Interactive 3D Flashcard (supports tap-to-flip + drag left/right in swipe mode) */}
       <div
         className="w-full perspective-1000 cursor-pointer select-none relative"
         style={{
           touchAction: studyMode === 'swipe' ? 'pan-y' : 'manipulation',
-          transform: studyMode === 'swipe' && dragOffsetX !== 0
-            ? `translateX(${dragOffsetX}px) rotate(${dragOffsetX * 0.04}deg)`
-            : undefined,
+          transform:
+            studyMode === 'swipe' && dragOffsetX !== 0
+              ? `translateX(${dragOffsetX}px) rotate(${dragOffsetX * 0.04}deg)`
+              : undefined,
           transition: isDragging ? 'none' : 'transform 220ms ease-out'
         }}
         onPointerDown={handlePointerDown}
@@ -563,7 +604,6 @@ export default function FlashcardSection({
         onPointerCancel={handlePointerEnd}
         onClick={handleCardClick}
       >
-        {/* Nhãn phản hồi trực quan khi kéo vuốt */}
         {swipeRightStrength > 0.05 && (
           <div
             style={{ opacity: swipeRightStrength }}
@@ -586,88 +626,98 @@ export default function FlashcardSection({
             isFlipped ? 'rotate-y-180' : ''
           }`}
         >
-          {/* Mặt trước (Câu hỏi / Thuật ngữ) */}
+          {/* Front Face */}
           <div
             className={`col-start-1 row-start-1 w-full ${
-              studyMode === 'swipe' ? 'min-h-[236px] sm:min-h-[260px]' : 'min-h-[172px] sm:min-h-[196px]'
-            } bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-indigo-100/90 dark:border-slate-800 ring-1 ring-indigo-50/80 dark:ring-slate-800/50 shadow-xs flex flex-col justify-between backface-hidden transition-colors duration-200 ${
+              studyMode === 'swipe' ? 'min-h-[240px] sm:min-h-[260px]' : 'min-h-[205px] sm:min-h-[220px]'
+            } bg-stitch-card dark:bg-[#1e293b] rounded-2xl p-4 sm:p-6 hairline-card flex flex-col justify-between backface-hidden transition-colors duration-200 ${
               isFlipped ? 'pointer-events-none' : ''
             }`}
           >
-            <div className="flex justify-between items-center gap-2 text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 mb-2">
-              <span className="flex items-center gap-1.5 min-w-0">
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Khái niệm / Câu hỏi</span>
-                <span className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold normal-case tracking-normal shrink-0 ${mastery.cls}`}>
+            <div className="flex justify-between items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-stitch-muted dark:text-slate-400 truncate">
+                  KHÁI NIỆM / CÂU HỎI
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${mastery.cls}`}
+                >
                   {mastery.label}
                 </span>
-              </span>
-              <span className="text-slate-400 dark:text-slate-400 flex items-center gap-1 text-[11px] font-medium normal-case tracking-normal shrink-0">
-                <RotateCw className="w-3 h-3" /> Chạm lật
+              </div>
+              <span className="text-stitch-primary dark:text-indigo-400 flex items-center gap-1 text-[12px] font-semibold shrink-0 whitespace-nowrap">
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>Chạm lật</span>
               </span>
             </div>
 
-            <div className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 text-center py-4 sm:py-6 px-1 sm:px-2 leading-relaxed break-words my-auto">
+            <div className="text-[17px] sm:text-[19px] font-bold text-stitch-ink dark:text-slate-100 text-center py-5 px-1 sm:px-2 leading-relaxed break-words my-auto">
               {current.front}
             </div>
 
-            <div className="text-[11px] sm:text-xs text-slate-400 dark:text-slate-400 text-center mt-1">
+            <div className="text-[12px] text-stitch-muted dark:text-slate-400 text-center">
               {studyMode === 'swipe'
                 ? 'Tự nhẩm đáp án rồi chạm thẻ để kiểm tra • Vuốt trái/phải để đánh giá'
                 : isAnswered
-                ? 'Chạm vào thẻ để lật xem đáp án gốc'
+                ? 'Chạm vào thẻ để lật xem trích đoạn gốc'
                 : 'Chọn đáp án đúng bên dưới hoặc chạm để lật thẻ'}
             </div>
           </div>
 
-          {/* Mặt sau (Đáp án gốc & Trích đoạn) */}
+          {/* Back Face */}
           <div
             className={`col-start-1 row-start-1 w-full ${
-              studyMode === 'swipe' ? 'min-h-[236px] sm:min-h-[260px]' : 'min-h-[172px] sm:min-h-[196px]'
-            } bg-indigo-50 dark:bg-slate-800/95 rounded-2xl p-4 sm:p-6 border-2 border-indigo-200 dark:border-indigo-500/40 shadow-xs flex flex-col justify-between backface-hidden rotate-y-180 transition-colors duration-200 ${
+              studyMode === 'swipe' ? 'min-h-[240px] sm:min-h-[260px]' : 'min-h-[205px] sm:min-h-[220px]'
+            } bg-stitch-card dark:bg-[#1e293b] rounded-2xl p-4 sm:p-6 border-2 border-emerald-500/45 dark:border-emerald-500/40 shadow-xs flex flex-col justify-between backface-hidden rotate-y-180 transition-colors duration-200 ${
               !isFlipped ? 'pointer-events-none' : ''
             }`}
           >
-            <div className="flex justify-between items-center gap-2 text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-300 mb-2">
-              <span className="flex items-center gap-1.5">
-                <span>Đáp án chính xác</span>
-                <span className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold normal-case tracking-normal ${mastery.cls}`}>
+            <div className="flex justify-between items-center gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                  ĐÁP ÁN CHÍNH XÁC
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${mastery.cls}`}
+                >
                   {mastery.label}
                 </span>
-              </span>
-              <span className="text-indigo-400 dark:text-indigo-300/80 flex items-center gap-1 text-[11px] font-medium normal-case tracking-normal shrink-0">
-                <RotateCw className="w-3 h-3" /> Lật lại
+              </div>
+              <span className="text-stitch-primary dark:text-indigo-400 flex items-center gap-1 text-[12px] font-semibold shrink-0 whitespace-nowrap">
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>Lật lại</span>
               </span>
             </div>
 
-            <div className="my-auto py-2">
-              <div className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 leading-relaxed mb-2.5 break-words">
+            <div className="my-auto py-3 space-y-2.5">
+              <div className="text-[15.5px] sm:text-base font-bold text-emerald-700 dark:text-emerald-300 leading-relaxed text-center break-words">
                 {current.back}
               </div>
               {current.quote && (
-                <div className="bg-white/95 dark:bg-slate-900/80 border-l-4 border-indigo-500 p-2.5 rounded-r-lg text-xs text-slate-600 dark:text-slate-300 italic flex items-start gap-1.5 leading-relaxed">
-                  <Quote className="w-3.5 h-3.5 text-indigo-400 shrink-0 mt-0.5" />
-                  <span className="break-words">Nguồn: "{current.quote}"</span>
+                <div className="bg-stitch-low dark:bg-[#0f172a] border-l-4 border-stitch-indigo p-2.5 rounded-r-lg text-xs text-stitch-muted dark:text-slate-300 italic flex items-start gap-1.5 leading-relaxed">
+                  <Quote className="w-3.5 h-3.5 text-stitch-indigo dark:text-indigo-400 shrink-0 mt-0.5" />
+                  <span className="break-words">&ldquo;{current.quote}&rdquo;</span>
                 </div>
               )}
             </div>
 
-            <div className="text-[11px] text-slate-400 dark:text-slate-400 text-center pt-1">
+            <div className="text-[12px] text-stitch-muted dark:text-slate-400 text-center">
               {studyMode === 'swipe'
                 ? 'Vuốt trái nếu chưa nhớ • Vuốt phải nếu đã thuộc'
-                : 'Chạm vào thẻ để lật lại mặt trước'}
+                : 'Chạm lại để xem câu hỏi'}
             </div>
           </div>
         </div>
       </div>
 
-      {/* CHẾ ĐỘ 2: TỰ NHỚ & VUỐT TRÁI/PHẢI */}
+      {/* MODE 2: SELF-RECALL & SWIPE */}
       {studyMode === 'swipe' && (
         <div className="space-y-2.5 pt-1">
           {!isFlipped && (
             <button
+              type="button"
               onClick={() => setIsFlipped(true)}
-              className="w-full py-2.5 px-4 rounded-xl border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50/70 dark:bg-indigo-500/10 hover:bg-indigo-100/70 dark:hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-semibold text-xs sm:text-sm transition flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-stitch-low dark:bg-indigo-500/15 hover:bg-stitch-container dark:hover:bg-indigo-500/25 border border-indigo-200/80 dark:border-indigo-500/35 text-stitch-primary dark:text-indigo-300 font-semibold text-xs sm:text-sm transition flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <RotateCw className="w-3.5 h-3.5" />
               <span>Lật xem đáp án</span>
@@ -676,90 +726,71 @@ export default function FlashcardSection({
 
           <div className="grid grid-cols-2 gap-3">
             <button
+              type="button"
               onClick={() => handleSwipeDecision(false)}
-              className="py-3.5 px-3 rounded-xl border-2 border-rose-200 dark:border-rose-500/35 bg-rose-50/80 hover:bg-rose-100/80 dark:bg-rose-950/40 dark:hover:bg-rose-950/65 active:scale-[0.98] text-rose-700 dark:text-rose-300 font-bold text-xs sm:text-sm transition flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+              className="py-3.5 px-3 rounded-xl border-2 border-rose-200 dark:border-rose-500/35 bg-rose-50/90 hover:bg-rose-100/90 dark:bg-rose-950/45 dark:hover:bg-rose-950/70 active:scale-[0.98] text-rose-700 dark:text-rose-300 font-bold text-xs sm:text-sm transition flex flex-col items-center justify-center gap-0.5 cursor-pointer"
             >
               <span className="flex items-center gap-1.5">
                 <XCircle className="w-4 h-4 shrink-0" />
                 <span>Chưa nhớ</span>
               </span>
-              <span className="text-[10px] font-medium opacity-75">← Vuốt trái (Ôn lại)</span>
+              <span className="text-[10.5px] font-medium opacity-80">← Vuốt trái (Ôn lại)</span>
             </button>
 
             <button
+              type="button"
               onClick={() => handleSwipeDecision(true)}
-              className="py-3.5 px-3 rounded-xl border-2 border-emerald-200 dark:border-emerald-500/35 bg-emerald-50/80 hover:bg-emerald-100/80 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/65 active:scale-[0.98] text-emerald-700 dark:text-emerald-300 font-bold text-xs sm:text-sm transition flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+              className="py-3.5 px-3 rounded-xl border-2 border-emerald-200 dark:border-emerald-500/35 bg-[#ecfdf5] hover:bg-emerald-100/80 dark:bg-emerald-950/45 dark:hover:bg-emerald-950/70 active:scale-[0.98] text-emerald-700 dark:text-emerald-300 font-bold text-xs sm:text-sm transition flex flex-col items-center justify-center gap-0.5 cursor-pointer"
             >
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>Đã nhớ</span>
               </span>
-              <span className="text-[10px] font-medium opacity-75">Vuốt phải →</span>
+              <span className="text-[10.5px] font-medium opacity-80">Vuốt phải →</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* CHẾ ĐỘ 1: CHỌN 4 ĐÁP ÁN */}
+      {/* MODE 1: 4 MULTIPLE-CHOICE OPTIONS */}
       {studyMode === 'quiz' && (
-        <>
-          {isAnswered && (
-            <div
-              className={`px-3.5 py-2.5 rounded-xl text-xs font-medium border flex items-center gap-2 ${
-                selectedIsCorrect
-                  ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-700/50 text-amber-800 dark:text-amber-300'
-              }`}
-            >
-              {selectedIsCorrect ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                  <span>Chính xác! Bạn nhớ kiến thức này rất tốt.</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                  <span>Chưa đúng rồi — thẻ đã tự lật và lưu vào mục ôn lại cuối lượt.</span>
-                </>
-              )}
-            </div>
-          )}
+        <section className="space-y-3 pt-0.5">
+          <h3 className="text-[12px] font-bold text-stitch-muted dark:text-slate-400 uppercase tracking-wider px-0.5">
+            CHỌN CÂU TRẢ LỜI ĐÚNG
+          </h3>
 
-          <div className="space-y-2.5 pt-0.5">
-            <div className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider px-0.5">
-              Chọn câu trả lời đúng
-            </div>
-
+          <div className="space-y-2.5">
             {options.map((opt, idx) => {
               const isSelected = selectedOption === idx;
               let btnStyle =
-                'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-300 dark:hover:border-indigo-500/50 hover:bg-slate-50/70 dark:hover:bg-slate-800/80 text-slate-800 dark:text-slate-200';
+                'hairline-card bg-stitch-card dark:bg-[#1e293b] hover:border-indigo-300 dark:hover:border-indigo-500/50 hover:bg-stitch-low/60 dark:hover:bg-[#334155]/60 text-stitch-ink dark:text-slate-200';
               let badgeStyle =
-                'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300';
+                'bg-stitch-container dark:bg-[#334155] text-stitch-ink dark:text-slate-200';
 
               if (isAnswered) {
                 if (opt.isCorrect) {
                   btnStyle =
-                    'border-emerald-500 dark:border-emerald-500/70 bg-emerald-50 dark:bg-emerald-950/55 text-emerald-950 dark:text-emerald-200 font-semibold ring-2 ring-emerald-200/70 dark:ring-emerald-500/20';
-                  badgeStyle = 'bg-emerald-500 text-white';
+                    'border-2 border-[#10b981] bg-[#ecfdf5] dark:bg-emerald-500/12 text-stitch-ink dark:text-emerald-100 font-medium';
+                  badgeStyle = 'bg-[#10b981] text-white';
                 } else if (isSelected && !opt.isCorrect) {
                   btnStyle =
-                    'border-rose-400 dark:border-rose-500/70 bg-rose-50 dark:bg-rose-950/55 text-rose-950 dark:text-rose-200 font-semibold ring-2 ring-rose-200/70 dark:ring-rose-500/20';
+                    'border-2 border-rose-500 bg-rose-50 dark:bg-rose-500/12 text-rose-950 dark:text-rose-200 font-medium';
                   badgeStyle = 'bg-rose-500 text-white';
                 } else {
                   btnStyle =
-                    'border-slate-200/60 dark:border-slate-800/70 bg-slate-50/60 dark:bg-slate-900/40 text-slate-400 dark:text-slate-500 opacity-65';
+                    'hairline-card bg-stitch-card/70 dark:bg-[#1e293b]/55 text-slate-400 dark:text-slate-500 opacity-70';
                   badgeStyle =
-                    'bg-slate-200/80 dark:bg-slate-800 text-slate-400 dark:text-slate-500';
+                    'bg-slate-200/70 dark:bg-slate-800 text-slate-400 dark:text-slate-500';
                 }
               }
 
               return (
                 <button
                   key={idx}
+                  type="button"
                   onClick={() => handleSelectOption(idx)}
                   disabled={isAnswered}
-                  className={`w-full p-3 sm:p-3.5 rounded-xl border text-left transition-all flex items-start gap-2.5 sm:gap-3 shadow-2xs active:scale-[0.99] cursor-pointer disabled:cursor-default ${btnStyle}`}
+                  className={`w-full min-h-[52px] p-3.5 rounded-xl text-left transition-all flex items-start gap-3 active:scale-[0.99] cursor-pointer disabled:cursor-default ${btnStyle}`}
                 >
                   <span
                     className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 transition ${badgeStyle}`}
@@ -767,12 +798,12 @@ export default function FlashcardSection({
                     {optionLabels[idx]}
                   </span>
 
-                  <span className="flex-1 text-[13.5px] sm:text-sm leading-relaxed break-words pt-0.5">
+                  <span className="flex-1 text-[14px] leading-snug break-words pt-0.5">
                     {opt.text}
                   </span>
 
                   {isAnswered && opt.isCorrect && (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-5 h-5 text-[#10b981] dark:text-emerald-400 shrink-0 mt-0.5" />
                   )}
                   {isAnswered && isSelected && !opt.isCorrect && (
                     <XCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
@@ -783,17 +814,42 @@ export default function FlashcardSection({
           </div>
 
           {isAnswered && (
-            <div className="pt-1">
-              <button
-                onClick={handleNext}
-                className="w-full py-3 sm:py-3.5 px-4 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-bold text-sm rounded-xl transition shadow-md shadow-indigo-500/20 flex items-center justify-center gap-2 cursor-pointer"
+            <>
+              {/* Encouragement Banner */}
+              <div
+                className={`p-3.5 rounded-xl text-[13.5px] font-medium border flex items-center gap-2.5 ${
+                  selectedIsCorrect
+                    ? 'bg-[#ecfdf5] dark:bg-emerald-500/15 border-[#10b981]/40 text-[#065f46] dark:text-emerald-300'
+                    : 'bg-amber-50 dark:bg-amber-950/45 border-amber-300/70 dark:border-amber-700/50 text-amber-900 dark:text-amber-300'
+                }`}
               >
-                <span>{currentIndex + 1 < safeCards.length ? 'Thẻ Tiếp Theo' : 'Xem Kết Quả Tổng Kết'}</span>
-                <ArrowRight className="w-4 h-4" />
+                {selectedIsCorrect ? (
+                  <>
+                    <CheckCircle2 className="w-5 h-5 shrink-0 text-[#10b981] dark:text-emerald-400" />
+                    <span>Chính xác! Bạn nhớ kiến thức này rất tốt.</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-5 h-5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <span>Chưa đúng rồi — thẻ đã tự lật và lưu vào mục ôn lại cuối lượt.</span>
+                  </>
+                )}
+              </div>
+
+              {/* Primary Next CTA */}
+              <button
+                type="button"
+                onClick={handleNext}
+                className="w-full py-3.5 px-4 rounded-xl bg-stitch-primary hover:bg-stitch-indigo active:scale-[0.98] text-white font-bold text-[15px] transition shadow-sm shadow-indigo-500/20 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <span>
+                  {currentIndex + 1 < safeCards.length ? 'Thẻ tiếp theo' : 'Xem kết quả tổng kết'}
+                </span>
+                <ArrowRight className="w-4.5 h-4.5 shrink-0" />
               </button>
-            </div>
+            </>
           )}
-        </>
+        </section>
       )}
     </div>
   );

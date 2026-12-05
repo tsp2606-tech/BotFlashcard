@@ -10,7 +10,7 @@
 - ⚡ **Tự động trích xuất học liệu:** Google Gemini AI tự động tóm tắt ý chính kèm trích đoạn nguồn và sinh bộ thẻ **Flashcard lật 2 mặt kèm 4 phương án lựa chọn**.
 - 📱 **Telegram Mini App tối ưu di động & chế độ Sáng/Tối:** Giao diện tối ưu cho điện thoại với font tiếng Việt **Be Vietnam Pro**, hỗ trợ chuyển đổi chế độ **Sáng / Tối** dịu mắt.
 - 🔐 **Bảo mật & Chống ghi đè dữ liệu:** Xác thực API bằng chữ ký HMAC-SHA256 (`Telegram.WebApp.initData` và token ký cho link ôn tập), hàng đợi ghi tuần tự + ghi file nguyên tử kèm bản sao lưu `.bak`.
-- 🔄 **Chống nghẽn & Khả năng chịu lỗi cao:** Hỗ trợ đa mô hình fallback (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-flash-latest`), retry mã `429/5xx` và timeout 90 giây.
+- 🔄 **Chống nghẽn & Tối ưu Gemini 3-series:** Điều phối đa mô hình theo quota (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.8-flash`), `responseSchema` + `thinkingLevel: low`, tự động cooldown `429/503`, Files API cho file > 8 MB và retry có kiểm soát.
 - 💻 **Triển khai gọn nhẹ trên 1 cổng duy nhất (Port 5000):** Backend Express phục vụ trực tiếp bản build `frontend/dist`, chạy nhanh và dễ triển khai qua `start-bot.bat` + Ngrok/Cloudflare.
 
 ---

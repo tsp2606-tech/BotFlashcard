@@ -1,39 +1,42 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  BookOpen,
-  Layers,
   Sparkles,
-  Trash2,
   Sun,
   Moon,
-  ArrowRight,
   AlertTriangle,
   X,
-  Share2,
   Copy,
   Check,
   Users,
-  Send
+  Send,
+  Home
 } from 'lucide-react';
 import FlashcardSection from './components/FlashcardSection.jsx';
-import UploadSection from './components/UploadSection.jsx';
-import FlameMascot, { getFlameTier, MASCOT_OPTIONS, getMascotPillClass } from './components/FlameMascot.jsx';
-import { MOCK_LESSONS } from './mockData.js';
+import SummarySection from './components/SummarySection.jsx';
+import ReportSection from './components/ReportSection.jsx';
+import WelcomeSection from './components/WelcomeSection.jsx';
+import LessonHeroCard from './components/LessonHeroCard.jsx';
+import FlameMascot, {
+  getFlameTier,
+  MASCOT_OPTIONS,
+  getMascotPillClass
+} from './components/FlameMascot.jsx';
+import { TELEGRAM_BOT_URL } from './mockData.js';
 
 const THEME_META = {
   light: {
-    label: 'Sáng',
+    actionLabel: 'Tối',
     nextLabel: 'Chuyển sang giao diện Tối dịu mắt',
-    headerColor: '#ffffff',
-    bgColor: '#f8fafc',
-    Icon: Sun
+    headerColor: '#f8f9ff',
+    bgColor: '#f8f9ff',
+    ActionIcon: Moon
   },
   dark: {
-    label: 'Tối',
+    actionLabel: 'Sáng',
     nextLabel: 'Chuyển sang giao diện Sáng',
     headerColor: '#0f172a',
     bgColor: '#0f172a',
-    Icon: Moon
+    ActionIcon: Sun
   }
 };
 
@@ -48,6 +51,32 @@ function getInitialTheme() {
   if (window.Telegram?.WebApp?.colorScheme === 'dark') return 'dark';
   if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark';
   return 'light';
+}
+
+function getTelegramSdkUserName() {
+  const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
+  if (!tgUser) return '';
+  const fullName = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ').trim();
+  if (fullName) return fullName;
+  if (tgUser.username) return `@${tgUser.username}`;
+  return '';
+}
+
+function getInitialTelegramUserName() {
+  const sdkName = getTelegramSdkUserName();
+  if (sdkName) return sdkName;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('name')?.trim() || '';
+}
+
+function getInitialWelcomeVisible() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('welcome') === '1') return true;
+  if (params.get('share')) return false;
+  if (params.get('user') || window.Telegram?.WebApp?.initDataUnsafe?.user?.id) {
+    return false;
+  }
+  return true;
 }
 
 function computeLocalSrsNext(prev = {}, isCorrect, nowMs = Date.now()) {
@@ -74,17 +103,31 @@ function computeLocalSrsNext(prev = {}, isCorrect, nowMs = Date.now()) {
     }
   }
 
+  const nextCorrect = prevCorrect + (isCorrect ? 1 : 0);
+  const nextWrong = prevWrong + (isCorrect ? 0 : 1);
+  const reviewedAtIso = new Date(nowMs).toISOString();
+  const dueAtIso = new Date(nowMs + intervalMs).toISOString();
+  const prevHistory = Array.isArray(prev.history) ? prev.history : [];
+  const history = [...prevHistory.slice(-59), { at: reviewedAtIso, ok: isCorrect ? 1 : 0 }];
+
   return {
     level,
     streak,
-    correctCount: prevCorrect + (isCorrect ? 1 : 0),
-    wrongCount: prevWrong + (isCorrect ? 0 : 1),
-    lastReviewedAt: new Date(nowMs).toISOString(),
-    nextReviewAt: new Date(nowMs + intervalMs).toISOString()
+    correctCount: nextCorrect,
+    wrongCount: nextWrong,
+    reviewed_count: nextCorrect + nextWrong,
+    wrong_count: nextWrong,
+    lastReviewedAt: reviewedAtIso,
+    reviewed_at: reviewedAtIso,
+    nextReviewAt: dueAtIso,
+    due_at: dueAtIso,
+    needs_review: !isCorrect || nextWrong >= 2,
+    history
   };
 }
 
 function loadLocalSrs(scopeKey) {
+  if (!scopeKey) return {};
   try {
     const raw = localStorage.getItem(`study_srs_${scopeKey}`);
     return raw ? JSON.parse(raw) : {};
@@ -94,6 +137,7 @@ function loadLocalSrs(scopeKey) {
 }
 
 function saveLocalSrs(scopeKey, progressMap) {
+  if (!scopeKey) return;
   try {
     localStorage.setItem(`study_srs_${scopeKey}`, JSON.stringify(progressMap));
   } catch {
@@ -172,12 +216,17 @@ function buildLast7Days(history = []) {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('flashcards'); // 'flashcards' | 'summary' | 'upload'
-  const [lessons, setLessons] = useState(MOCK_LESSONS);
-  const [selectedLessonId, setSelectedLessonId] = useState(MOCK_LESSONS[0]?.lesson_id || 'all');
-  const [srsProgress, setSrsProgress] = useState(() => loadLocalSrs('demo'));
+  const [activeTab, setActiveTab] = useState('flashcards'); // 'flashcards' | 'summary' | 'report' | 'upload'
+  const [showWelcome, setShowWelcome] = useState(getInitialWelcomeVisible);
+  const [telegramUserName, setTelegramUserName] = useState(getInitialTelegramUserName);
+  const [lessons, setLessons] = useState([]);
+  const [selectedLessonId, setSelectedLessonId] = useState('all');
+  const [focusCardIds, setFocusCardIds] = useState(null);
+  const [focusSessionKey, setFocusSessionKey] = useState(0);
+  const [srsProgress, setSrsProgress] = useState({});
   const [reviewStats, setReviewStats] = useState(null);
   const [userId, setUserId] = useState(null);
+  const [authMode, setAuthMode] = useState('guest'); // 'telegram_me' | 'study_token' | 'shared' | 'guest'
   const [studyToken, setStudyToken] = useState(null);
   const [isSharedMode, setIsSharedMode] = useState(false);
   const [sharedTitle, setSharedTitle] = useState('');
@@ -185,10 +234,10 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [theme, setTheme] = useState(getInitialTheme);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [shareModal, setShareModal] = useState(null); // { shareUrl, title, cardCount }
+  const [shareModal, setShareModal] = useState(null);
   const [sharingLoading, setSharingLoading] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
-  const [streak, setStreak] = useState(() => computeLocalDailyStreak('global'));
+  const [streak, setStreak] = useState(() => computeLocalDailyStreak('guest'));
   const [mascotId, setMascotId] = useState(() => {
     try {
       const saved = localStorage.getItem('study_mascot_id');
@@ -201,6 +250,7 @@ export default function App() {
   const [showStreakModal, setShowStreakModal] = useState(false);
   const [flameCelebrate, setFlameCelebrate] = useState(false);
   const [toast, setToast] = useState(null);
+  const fetchSeqRef = useRef(0);
 
   const handleSelectMascot = (id) => {
     setMascotId(id);
@@ -215,22 +265,42 @@ export default function App() {
     ? `share_${shareCode || 'public'}`
     : userId
     ? `user_${userId}`
-    : 'demo';
+    : 'guest';
 
-  const buildAuthHeaders = (tokenOverride) => {
+  const readSessionToken = (uid) => {
+    if (!uid) return '';
+    try {
+      return sessionStorage.getItem(`study_session_token_${uid}`) || '';
+    } catch {
+      return '';
+    }
+  };
+
+  const buildAuthHeaders = (modeOverride = authMode, targetUid = userId, tokenOverride = undefined) => {
     const headers = {};
     const tgInitData = window.Telegram?.WebApp?.initData;
-    if (tgInitData) {
+
+    // Khi đang chạy trong Telegram Mini App -> LUÔN gửi duy nhất chữ ký initData của chính chủ Telegram
+    if (modeOverride === 'telegram_me' && tgInitData) {
       headers['X-Telegram-Init-Data'] = tgInitData;
+      return headers;
     }
-    const token = tokenOverride ?? studyToken ?? localStorage.getItem('study_user_token');
+
+    const token =
+      tokenOverride !== undefined ? tokenOverride : studyToken || readSessionToken(targetUid);
     if (token) {
       headers['X-Study-Token'] = token;
     }
     return headers;
   };
 
-  // Áp dụng theme vào <html> và đồng bộ màu thanh Telegram WebApp
+  const buildStudyApiPath = (suffix = '', modeOverride = authMode, targetUid = userId) => {
+    if (modeOverride === 'telegram_me') {
+      return `/api/me${suffix}`;
+    }
+    return `/api/study/${encodeURIComponent(targetUid)}${suffix}`;
+  };
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     try {
@@ -257,7 +327,6 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // Nạp dữ liệu: ưu tiên chế độ chia sẻ (?share=...), sau đó Telegram WebApp / ?user=...
   useEffect(() => {
     if (window.Telegram?.WebApp) {
       const tg = window.Telegram.WebApp;
@@ -265,62 +334,128 @@ export default function App() {
       tg.expand();
     }
 
-    const params = new URLSearchParams(window.location.search);
-    const shareParam = params.get('share');
-    if (shareParam) {
-      setIsSharedMode(true);
-      setShareCode(shareParam);
-      setSrsProgress(loadLocalSrs(`share_${shareParam}`));
-      fetchSharedData(shareParam);
-      return;
-    }
-
-    const tgUserId = window.Telegram?.WebApp?.initDataUnsafe?.user?.id;
-    if (tgUserId) {
-      const uid = String(tgUserId);
-      setUserId(uid);
-      fetchUserData(uid);
-      return;
-    }
-
-    const u = params.get('user');
-    const t = params.get('token');
-    if (t) {
-      localStorage.setItem('study_user_token', t);
-      setStudyToken(t);
-    }
-
-    if (u) {
-      localStorage.setItem('study_user_id', u);
-      setUserId(u);
-      fetchUserData(u, t);
-    } else {
-      const savedUser = localStorage.getItem('study_user_id');
-      const savedToken = localStorage.getItem('study_user_token');
-      if (savedToken) setStudyToken(savedToken);
-      if (savedUser) {
-        setUserId(savedUser);
-        fetchUserData(savedUser, savedToken);
-      } else {
-        fetchUserData('latest', savedToken);
+    // Dọn sạch mọi key token cũ từng lưu trong localStorage để tránh lưu phiên lâu dài trên thiết bị dùng chung
+    try {
+      localStorage.removeItem('study_user_id');
+      localStorage.removeItem('study_user_token');
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('study_token_')) {
+          localStorage.removeItem(k);
+        }
       }
+    } catch {
+      // ignore
     }
+
+    const resetActiveDeckState = () => {
+      setLessons([]);
+      setSelectedLessonId('all');
+      setSrsProgress({});
+      setReviewStats(null);
+      setFocusCardIds(null);
+    };
+
+    const syncFromLocation = () => {
+      resetActiveDeckState();
+      const params = new URLSearchParams(window.location.search);
+      const urlName = params.get('name')?.trim() || '';
+      const sdkName = getTelegramSdkUserName();
+
+      const shareParam = params.get('share')?.trim();
+      if (shareParam) {
+        setAuthMode('shared');
+        setIsSharedMode(true);
+        setShareCode(shareParam);
+        setShowWelcome(false);
+        setUserId(null);
+        setStudyToken(null);
+        setTelegramUserName(sdkName || '');
+        setSrsProgress(loadLocalSrs(`share_${shareParam}`));
+        setStreak(computeLocalDailyStreak(`share_${shareParam}`));
+        fetchSharedData(shareParam);
+        return;
+      }
+
+      setIsSharedMode(false);
+      setShareCode(null);
+
+      // ƯU TIÊN TUYỆT ĐỐI 1: Nếu đang mở trong Telegram Mini App (có chữ ký initData thật)
+      // -> Khóa cứng định danh vào tài khoản Telegram đang đăng nhập qua /api/me, BỎ QUA hoàn toàn ?user & ?token trên URL!
+      const tgInitData = window.Telegram?.WebApp?.initData;
+      const tgUserId = window.Telegram?.WebApp?.initDataUnsafe?.user?.id;
+      const tgUid = tgUserId ? String(tgUserId) : '';
+      if (tgInitData && tgUid) {
+        setAuthMode('telegram_me');
+        setUserId(tgUid);
+        setStudyToken(null);
+        setTelegramUserName(sdkName);
+        setSrsProgress(loadLocalSrs(`user_${tgUid}`));
+        setStreak(computeLocalDailyStreak(`user_${tgUid}`));
+        fetchUserData(tgUid, 'telegram_me', '');
+        return;
+      }
+
+      // ƯU TIÊN 2: Mở ngoài trình duyệt bằng link cá nhân có chữ ký HMAC (?user=...&token=...)
+      const urlUser = params.get('user')?.trim() || '';
+      const urlToken = params.get('token')?.trim() || '';
+      if (urlUser) {
+        const effectiveToken = urlToken || readSessionToken(urlUser);
+        if (urlToken) {
+          try {
+            sessionStorage.setItem(`study_session_token_${urlUser}`, urlToken);
+            // Xóa token khỏi thanh địa chỉ ngay sau khi nạp vào sessionStorage để tránh copy URL làm lộ token cá nhân
+            const cleanParams = new URLSearchParams(window.location.search);
+            cleanParams.delete('token');
+            const nextQuery = cleanParams.toString();
+            const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+            window.history.replaceState(null, '', nextUrl);
+          } catch {
+            // ignore
+          }
+        }
+        setAuthMode('study_token');
+        setUserId(urlUser);
+        setStudyToken(effectiveToken || null);
+        setTelegramUserName(urlName);
+        setSrsProgress(loadLocalSrs(`user_${urlUser}`));
+        setStreak(computeLocalDailyStreak(`user_${urlUser}`));
+        fetchUserData(urlUser, 'study_token', effectiveToken);
+        return;
+      }
+
+      // Không có Telegram initData và không có link cá nhân -> Chế độ khách trống hoàn toàn
+      setAuthMode('guest');
+      setUserId(null);
+      setStudyToken(null);
+      setTelegramUserName(sdkName || urlName);
+      setSrsProgress({});
+      setStreak(computeLocalDailyStreak('guest'));
+    };
+
+    syncFromLocation();
+    window.addEventListener('popstate', syncFromLocation);
+    return () => window.removeEventListener('popstate', syncFromLocation);
   }, []);
 
   const applyLoadedLessons = (loadedLessons) => {
     if (!Array.isArray(loadedLessons) || loadedLessons.length === 0) return;
     setLessons(loadedLessons);
-    // Mặc định chọn bài mới nhất để tránh trộn lẫn nhiều môn học
     const latestLesson = loadedLessons[loadedLessons.length - 1];
     setSelectedLessonId(latestLesson?.lesson_id || 'all');
   };
 
   const fetchSharedData = async (code) => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     try {
-      const res = await fetch(`/api/share/${encodeURIComponent(code)}`);
+      const res = await fetch(`/api/share/${encodeURIComponent(code)}`, {
+        signal: AbortSignal.timeout(15000)
+      });
+      if (seq !== fetchSeqRef.current) return;
       if (res.ok) {
         const data = await res.json();
+        if (seq !== fetchSeqRef.current) return;
         setSharedTitle(data.title || 'Bộ Học Liệu Chia Sẻ');
         if (Array.isArray(data.lessons) && data.lessons.length > 0) {
           applyLoadedLessons(data.lessons);
@@ -342,81 +477,121 @@ export default function App() {
         });
       }
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       console.warn('Lỗi tải link chia sẻ:', err);
       setToast({ type: 'error', text: 'Không thể kết nối máy chủ để mở link chia sẻ.' });
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
-  const fetchUserData = async (uId, tokenOverride) => {
+  const fetchUserData = async (uId, mode = 'study_token', tokenOverride = '') => {
+    if (!uId && mode !== 'telegram_me') return;
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setReviewStats(null);
     try {
-      const endpoint = uId === 'latest'
-        ? '/api/study/latest'
-        : `/api/study/${encodeURIComponent(uId)}`;
-
+      const endpoint = buildStudyApiPath('', mode, uId);
       const res = await fetch(endpoint, {
-        headers: buildAuthHeaders(tokenOverride)
+        cache: 'no-store',
+        headers: buildAuthHeaders(mode, uId, tokenOverride),
+        signal: AbortSignal.timeout(15000)
       });
+      if (seq !== fetchSeqRef.current) return;
       if (res.ok) {
         const data = await res.json();
-        if (data.userId) {
-          setUserId(data.userId);
-          localStorage.setItem('study_user_id', data.userId);
+        if (seq !== fetchSeqRef.current) return;
+        const resolvedUid = String(data.userId || uId);
+        // Kiểm tra phòng vệ kép: nếu server trả userId khác kỳ vọng -> hủy ngay, không hiển thị
+        if (uId && String(resolvedUid) !== String(uId)) {
+          setLessons([]);
+          setSelectedLessonId('all');
+          setSrsProgress({});
+          setShowWelcome(true);
+          return;
         }
+        setUserId(resolvedUid);
+        if (data.userName && !getTelegramSdkUserName()) {
+          setTelegramUserName(data.userName);
+        }
+        const srsKey = `user_${resolvedUid}`;
         if (data.srsProgress && typeof data.srsProgress === 'object') {
-          const merged = { ...loadLocalSrs(`user_${data.userId || uId}`), ...data.srsProgress };
+          const merged = { ...loadLocalSrs(srsKey), ...data.srsProgress };
           setSrsProgress(merged);
-          saveLocalSrs(`user_${data.userId || uId}`, merged);
+          saveLocalSrs(srsKey, merged);
         }
-        // Đồng bộ điểm danh chuỗi ngày học (Daily Streak) với backend
-        const resolvedUid = data.userId || uId;
-        if (resolvedUid && resolvedUid !== 'latest') {
-          fetch(`/api/study/${encodeURIComponent(resolvedUid)}/checkin`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...buildAuthHeaders(tokenOverride)
-            },
-            body: JSON.stringify({ dateKey: getLocalDateKey() })
-          })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((checkinData) => {
-              if (checkinData?.streak) {
-                setStreak(checkinData.streak);
-                try {
-                  localStorage.setItem('study_streak_global', JSON.stringify(checkinData.streak));
-                } catch {
-                  // ignore
-                }
+        fetch(buildStudyApiPath('/checkin', mode, resolvedUid), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...buildAuthHeaders(mode, resolvedUid, tokenOverride)
+          },
+          body: JSON.stringify({ dateKey: getLocalDateKey() }),
+          signal: AbortSignal.timeout(10000)
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((checkinData) => {
+            if (seq !== fetchSeqRef.current) return;
+            if (checkinData?.streak) {
+              setStreak(checkinData.streak);
+              try {
+                localStorage.setItem(`study_streak_${srsKey}`, JSON.stringify(checkinData.streak));
+              } catch {
+                // ignore
               }
-            })
-            .catch(() => {});
-        }
+            }
+          })
+          .catch(() => {});
+
         if (Array.isArray(data.lessons) && data.lessons.length > 0) {
           applyLoadedLessons(data.lessons);
+          setShowWelcome(false);
         } else if (data.flashcards?.length > 0) {
           applyLoadedLessons([
             {
-              lesson_id: `user_${data.userId || uId}`,
+              lesson_id: `user_${resolvedUid}`,
               title: 'Bộ Học Liệu Cá Nhân',
               summary: [],
               flashcards: data.flashcards,
               mcqs: data.mcqs || []
             }
           ]);
+          setShowWelcome(false);
+        } else {
+          setLessons([]);
+          setSelectedLessonId('all');
+          setShowWelcome(true);
         }
+      } else if (res.status === 404) {
+        setLessons([]);
+        setSelectedLessonId('all');
+        setSrsProgress(uId ? loadLocalSrs(`user_${uId}`) : {});
+        setShowWelcome(true);
       } else if (res.status === 401 || res.status === 403) {
+        setLessons([]);
+        setSelectedLessonId('all');
+        setSrsProgress({});
+        setShowWelcome(true);
         setToast({
           type: 'info',
-          text: 'Vui lòng mở Mini App từ Telegram hoặc dùng đúng link bot đã gửi.'
+          text: 'Link ôn tập không hợp lệ hoặc không thuộc tài khoản này. Vui lòng mở Mini App từ Telegram hoặc dùng đúng link bot đã gửi.'
         });
       }
     } catch (err) {
-      console.warn('Không thể kết nối StudyBackend, dùng dữ liệu demo:', err);
+      if (seq !== fetchSeqRef.current) return;
+      setLessons([]);
+      setSelectedLessonId('all');
+      console.warn('Không thể kết nối StudyBackend:', err);
+      setToast({
+        type: 'error',
+        text: 'Kết nối máy chủ chậm hoặc tạm gián đoạn. Vui lòng thử tải lại.'
+      });
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -449,17 +624,23 @@ export default function App() {
 
     return {
       id: 'all',
-      title: isSharedMode && sharedTitle
-        ? sharedTitle
-        : lessons.length > 1
-        ? `Tất Cả Bài Học (${lessons.length} bài)`
-        : (lessons[0]?.title || 'Bộ Học Liệu'),
+      title:
+        isSharedMode && sharedTitle
+          ? sharedTitle
+          : lessons.length > 1
+          ? `Tất Cả Bài Học (${lessons.length} bài)`
+          : lessons[0]?.title || 'Bộ Học Liệu',
       summary: lessons.flatMap((l) => l.summary || []),
       flashcards: lessons.flatMap((l) => l.flashcards || []),
       mcqs: lessons.flatMap((l) => l.mcqs || []),
       isSingleLesson: false
     };
   }, [lessons, selectedLessonId, isSharedMode, sharedTitle]);
+
+  const totalCardsAllLessons = useMemo(
+    () => lessons.reduce((sum, l) => sum + (l.flashcards?.length || 0), 0),
+    [lessons]
+  );
 
   // Thống kê mức độ thuộc SRS của bộ thẻ đang chọn
   const srsSummary = useMemo(() => {
@@ -478,12 +659,32 @@ export default function App() {
       } else {
         learning += 1;
       }
-      if (p?.nextReviewAt && new Date(p.nextReviewAt).getTime() <= now) {
+      const dueIso = p?.due_at || p?.nextReviewAt;
+      if (dueIso && new Date(dueIso).getTime() <= now) {
         due += 1;
       }
     }
     return { mastered, learning, fresh, due };
   }, [activeDeck.flashcards, srsProgress]);
+
+  const totalDueAllLessons = useMemo(() => {
+    const now = Date.now();
+    const seen = new Set();
+    let count = 0;
+    for (const l of lessons) {
+      for (const c of l.flashcards || []) {
+        const cid = String(c.id);
+        if (seen.has(cid)) continue;
+        seen.add(cid);
+        const p = srsProgress[cid];
+        const dueIso = p?.due_at || p?.nextReviewAt;
+        if (dueIso && new Date(dueIso).getTime() <= now) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }, [lessons, srsProgress]);
 
   // Ghi nhận kết quả từng thẻ vào SRS (local ngay lập tức + đồng bộ backend cho chủ sở hữu)
   const handleCardReview = async (cardId, isCorrect) => {
@@ -499,9 +700,9 @@ export default function App() {
       return updated;
     });
 
-    if (!isSharedMode && userId) {
+    if (!isSharedMode && (authMode === 'telegram_me' || userId)) {
       try {
-        const res = await fetch(`/api/study/${encodeURIComponent(userId)}/progress`, {
+        const res = await fetch(buildStudyApiPath('/progress'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -526,13 +727,32 @@ export default function App() {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   };
 
-  const handleUploadSuccess = (data) => {
-    if (data && data.flashcards) {
-      applyLoadedLessons([data]);
-    } else {
-      applyLoadedLessons(MOCK_LESSONS);
-    }
+  const handleEnterAppFromWelcome = () => {
+    setFocusCardIds(null);
     setActiveTab('flashcards');
+    setShowWelcome(false);
+    window.scrollTo?.({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenReportFromWelcome = () => {
+    setActiveTab('report');
+    setShowWelcome(false);
+    window.scrollTo?.({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleStudyLessonFromReport = (lessonId, targetCardIds = null) => {
+    setSelectedLessonId(lessonId || 'all');
+    setFocusCardIds(Array.isArray(targetCardIds) && targetCardIds.length > 0 ? targetCardIds : null);
+    setFocusSessionKey((k) => k + 1);
+    setReviewStats(null);
+    setActiveTab('flashcards');
+    window.scrollTo?.({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSelectLesson = (lessonId) => {
+    setSelectedLessonId(lessonId);
+    setFocusCardIds(null);
+    setReviewStats(null);
   };
 
   // Tạo link chia sẻ chế độ chỉ-xem
@@ -549,20 +769,17 @@ export default function App() {
     }
 
     if (!userId) {
-      setShareModal({
-        shareUrl: window.location.href,
-        title: activeDeck.title,
-        cardCount: activeDeck.flashcards.length,
-        isDemo: true
+      setToast({
+        type: 'info',
+        text: 'Hãy gửi tài liệu vào Bot Telegram để tạo link chia sẻ riêng cho lớp học.'
       });
-      setCopiedShare(false);
       return;
     }
 
     setSharingLoading(true);
     try {
       const scope = activeDeck.isSingleLesson ? activeDeck.id : 'all';
-      const res = await fetch(`/api/study/${encodeURIComponent(userId)}/share`, {
+      const res = await fetch(buildStudyApiPath('/share'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -581,23 +798,16 @@ export default function App() {
         });
         setCopiedShare(false);
       } else {
-        // Dự phòng khi đang mở bản xem trước không có Backend hoặc dữ liệu Demo
-        setShareModal({
-          shareUrl: window.location.href,
-          title: activeDeck.title,
-          cardCount: activeDeck.flashcards.length,
-          isDemo: true
+        setToast({
+          type: 'error',
+          text: 'Không thể tạo link chia sẻ lúc này. Vui lòng thử lại sau.'
         });
-        setCopiedShare(false);
       }
     } catch {
-      setShareModal({
-        shareUrl: window.location.href,
-        title: activeDeck.title,
-        cardCount: activeDeck.flashcards.length,
-        isDemo: true
+      setToast({
+        type: 'error',
+        text: 'Không thể kết nối máy chủ để tạo link chia sẻ.'
       });
-      setCopiedShare(false);
     } finally {
       setSharingLoading(false);
     }
@@ -637,7 +847,9 @@ export default function App() {
   const handleShareToTelegram = () => {
     if (!shareModal?.shareUrl) return;
     const shareText = `Cùng ôn tập "${shareModal.title}" (${shareModal.cardCount} thẻ Flashcard) nhé!`;
-    const tgShareUrl = `https://t.me/share/url?url=${encodeURIComponent(shareModal.shareUrl)}&text=${encodeURIComponent(shareText)}`;
+    const tgShareUrl = `https://t.me/share/url?url=${encodeURIComponent(
+      shareModal.shareUrl
+    )}&text=${encodeURIComponent(shareText)}`;
     if (window.Telegram?.WebApp?.openTelegramLink) {
       window.Telegram.WebApp.openTelegramLink(tgShareUrl);
     } else {
@@ -645,27 +857,14 @@ export default function App() {
     }
   };
 
-  // Xóa riêng bài đang chọn
+  // Xóa riêng bài đang chọn (gọi từ nút "Xóa bài này" bên trong LessonHeroCard)
   const confirmDeleteSingleLesson = async () => {
     setShowDeleteConfirm(false);
-    if (!activeDeck.isSingleLesson) return;
-
-    if (!userId) {
-      const remaining = lessons.filter((l) => String(l.lesson_id) !== activeDeck.id);
-      if (remaining.length > 0) {
-        setLessons(remaining);
-        setSelectedLessonId(remaining[remaining.length - 1].lesson_id);
-      } else {
-        setLessons(MOCK_LESSONS);
-        setSelectedLessonId(MOCK_LESSONS[0].lesson_id);
-      }
-      setToast({ type: 'success', text: 'Đã xóa bài học khỏi bản xem trước Demo.' });
-      return;
-    }
+    if (!activeDeck.isSingleLesson || !userId) return;
 
     try {
       const res = await fetch(
-        `/api/study/${encodeURIComponent(userId)}/lessons/${encodeURIComponent(activeDeck.id)}`,
+        buildStudyApiPath(`/lessons/${encodeURIComponent(activeDeck.id)}`),
         {
           method: 'DELETE',
           headers: buildAuthHeaders()
@@ -677,8 +876,8 @@ export default function App() {
           setLessons(data.lessons);
           setSelectedLessonId(data.lessons[data.lessons.length - 1].lesson_id);
         } else {
-          setLessons(MOCK_LESSONS);
-          setSelectedLessonId(MOCK_LESSONS[0].lesson_id);
+          setLessons([]);
+          setSelectedLessonId('all');
         }
         if (data.srsProgress) {
           setSrsProgress(data.srsProgress);
@@ -687,40 +886,12 @@ export default function App() {
         setReviewStats(null);
         setToast({ type: 'success', text: 'Đã xóa riêng bài học đã chọn.' });
       } else if (res.status === 401 || res.status === 403) {
-        setToast({ type: 'error', text: 'Không có quyền xóa. Hãy mở Mini App trực tiếp từ Telegram.' });
+        setToast({
+          type: 'error',
+          text: 'Không có quyền xóa. Hãy mở Mini App trực tiếp từ Telegram.'
+        });
       } else {
         setToast({ type: 'error', text: 'Không thể xóa bài học này.' });
-      }
-    } catch (e) {
-      setToast({ type: 'error', text: 'Lỗi kết nối khi xóa: ' + e.message });
-    }
-  };
-
-  // Xóa toàn bộ dữ liệu của user
-  const confirmDeleteAll = async () => {
-    setShowDeleteConfirm(false);
-    if (!userId) {
-      setToast({
-        type: 'info',
-        text: 'Chế độ Demo không có dữ liệu máy chủ để xóa.'
-      });
-      return;
-    }
-    try {
-      const res = await fetch(`/api/study/${encodeURIComponent(userId)}`, {
-        method: 'DELETE',
-        headers: buildAuthHeaders()
-      });
-      if (res.ok) {
-        setLessons(MOCK_LESSONS);
-        setSelectedLessonId(MOCK_LESSONS[0].lesson_id);
-        setSrsProgress({});
-        setReviewStats(null);
-        setToast({ type: 'success', text: 'Đã xóa toàn bộ học liệu của bạn.' });
-      } else if (res.status === 401 || res.status === 403) {
-        setToast({ type: 'error', text: 'Không có quyền xóa. Hãy mở Mini App trực tiếp từ Telegram hoặc dùng lệnh /xoa.' });
-      } else {
-        setToast({ type: 'error', text: 'Không thể xóa dữ liệu lúc này.' });
       }
     } catch (e) {
       setToast({ type: 'error', text: 'Lỗi kết nối khi xóa: ' + e.message });
@@ -730,505 +901,429 @@ export default function App() {
   const flashcardCount = activeDeck.flashcards.length;
   const summaryCount = activeDeck.summary.length;
   const currentThemeMeta = THEME_META[theme] || THEME_META.light;
-  const ThemeIcon = currentThemeMeta.Icon;
+  const ThemeActionIcon = currentThemeMeta.ActionIcon;
   const flameTier = getFlameTier(streak.current);
   const activeMascotMeta = MASCOT_OPTIONS.find((m) => m.id === mascotId) || MASCOT_OPTIONS[0];
   const mascotPillCls = getMascotPillClass(mascotId, streak.current);
   const last7Days = useMemo(() => buildLast7Days(streak.history), [streak.history]);
 
+  // Modal Chuỗi Ngày Học & Chọn 6 Linh Vật Đồng Hành
+  const renderStreakModal = () => {
+    if (!showStreakModal) return null;
+    return (
+      <div
+        className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+        onClick={() => setShowStreakModal(false)}
+      >
+        <div
+          className="w-full max-w-sm max-h-[90vh] overflow-y-auto no-scrollbar bg-stitch-card dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded-2xl p-5 shadow-xl space-y-4"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-start justify-between">
+            <div>
+              <span
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${mascotPillCls}`}
+              >
+                Cấp {flameTier.level} • {flameTier.name}
+              </span>
+              <h3 className="text-lg font-extrabold text-stitch-ink dark:text-slate-50 mt-1.5">
+                Chuỗi Ngày Học Tập
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowStreakModal(false)}
+              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="bg-stitch-low dark:bg-slate-800/80 rounded-2xl p-3.5 flex items-center gap-3.5">
+            <FlameMascot mascot={mascotId} streak={streak.current} className="w-16 h-16" />
+            <div className="min-w-0">
+              <div className="text-3xl font-extrabold text-stitch-ink dark:text-white leading-none tabular-nums">
+                {streak.current}{' '}
+                <span className="text-sm font-bold text-stitch-muted dark:text-slate-400">
+                  ngày
+                </span>
+              </div>
+              <p className="text-xs text-stitch-muted dark:text-slate-400 mt-1">
+                Kỷ lục cao nhất:{' '}
+                <b className="text-stitch-ink dark:text-slate-200">{streak.best} ngày</b>
+              </p>
+              {flameTier.nextTarget ? (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold mt-1">
+                  Còn {Math.max(1, flameTier.nextTarget - streak.current)} ngày lên{' '}
+                  {flameTier.nextName}
+                </p>
+              ) : (
+                <p className="text-[11px] text-sky-600 dark:text-sky-400 font-semibold mt-1">
+                  Bạn đã đạt cấp tối thượng!
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-stitch-muted dark:text-slate-400 mb-2">
+              7 ngày gần nhất
+            </div>
+            <div className="grid grid-cols-7 gap-1.5">
+              {last7Days.map((day) => (
+                <div
+                  key={day.key}
+                  className={`flex flex-col items-center py-2 px-1 rounded-xl border text-center ${
+                    day.active
+                      ? `${mascotPillCls} font-bold`
+                      : 'bg-stitch-low/60 dark:bg-slate-800/50 border-slate-200/70 dark:border-slate-700 text-slate-400 dark:text-slate-500'
+                  } ${day.isToday ? 'ring-2 ring-stitch-indigo/40' : ''}`}
+                >
+                  <span className="text-[10px] font-semibold">{day.label}</span>
+                  <span className="mt-1 text-xs leading-none">
+                    {day.active ? '🔥' : day.dayNum}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-stitch-muted dark:text-slate-400">
+                Linh vật đồng hành
+              </span>
+              <span className="text-[11px] font-semibold text-stitch-primary dark:text-indigo-400">
+                {activeMascotMeta.fullName}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {MASCOT_OPTIONS.map((item) => {
+                const isSelected = mascotId === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectMascot(item.id)}
+                    className={`flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-xl border transition active:scale-95 cursor-pointer ${
+                      isSelected
+                        ? 'bg-stitch-primary-fixed/80 dark:bg-indigo-500/20 border-stitch-indigo ring-2 ring-stitch-indigo/25 text-stitch-on-primary-fixed dark:text-indigo-200'
+                        : 'bg-stitch-low/70 dark:bg-slate-800/70 border-slate-200/80 dark:border-slate-700 hover:border-indigo-400/60 text-stitch-muted dark:text-slate-300'
+                    }`}
+                  >
+                    <FlameMascot mascot={item.id} streak={streak.current} className="w-8 h-8" />
+                    <span className="text-[11px] font-semibold leading-none truncate max-w-full">
+                      {item.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowStreakModal(false)}
+            className="w-full py-2.5 px-4 bg-stitch-indigo hover:bg-stitch-primary text-white font-semibold text-xs sm:text-sm rounded-xl transition cursor-pointer"
+          >
+            Tiếp tục giữ lửa hôm nay!
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  if (showWelcome) {
+    return (
+      <>
+        <WelcomeSection
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          telegramUserName={telegramUserName}
+          streak={streak}
+          mascotId={mascotId}
+          hasExistingLessons={lessons.length > 0}
+          lessonCount={lessons.length}
+          cardCount={totalCardsAllLessons}
+          onEnterApp={handleEnterAppFromWelcome}
+          onOpenReport={handleOpenReportFromWelcome}
+          onOpenStreakModal={() => setShowStreakModal(true)}
+        />
+        {renderStreakModal()}
+      </>
+    );
+  }
+
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-200">
-      {/* Header */}
-      <header className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/90 sticky top-0 z-20 transition-colors duration-200">
-        <div className="max-w-4xl mx-auto px-3.5 sm:px-5 py-2.5 sm:py-3">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-stitch-bg dark:bg-[#0f172a] text-stitch-ink dark:text-slate-100 flex flex-col transition-colors duration-200">
+      {/* 1. Sticky Top Navigation Bar + 3-Tab Segmented Control */}
+      <header className="sticky top-0 z-30 bg-stitch-bg/95 dark:bg-[#0f172a]/95 backdrop-blur-md border-b border-slate-200/60 dark:border-slate-800/80 transition-colors duration-200">
+        <div className="max-w-xl mx-auto px-3.5 sm:px-4 pt-2.5 pb-2 space-y-2.5">
+          {/* Top Brand & Action Row */}
           <div className="flex items-center justify-between gap-2">
-            {/* Brand */}
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-indigo-500/20">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('flashcards');
+                window.scrollTo?.({ top: 0, behavior: 'smooth' });
+              }}
+              className="flex items-center gap-2 min-w-0 text-left cursor-pointer group"
+            >
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-stitch-indigo to-stitch-violet text-white flex items-center justify-center shrink-0 shadow-sm shadow-indigo-500/20 group-active:scale-95 transition">
                 <Sparkles className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
               </div>
               <div className="min-w-0">
-                <h1 className="text-[15px] sm:text-base font-bold text-slate-900 dark:text-slate-50 leading-tight tracking-tight truncate">
+                <h1 className="text-[16px] sm:text-[17px] font-bold tracking-tight text-stitch-ink dark:text-slate-100 leading-tight truncate">
                   StudyAI Portal
                 </h1>
-                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-medium leading-tight truncate mt-0.5">
-                  Học Tập & Ôn Thi Gemini AI
+                <p className="text-[11px] font-medium text-stitch-muted dark:text-slate-400 leading-tight whitespace-nowrap truncate mt-0.5">
+                  Học Tập &amp; Ôn Thi AI
                 </p>
               </div>
-            </div>
+            </button>
 
-            {/* Right Controls */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {/* Desktop Navigation (2 Tabs) */}
-              <nav className="hidden md:flex items-center gap-1 bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
-                <button
-                  onClick={() => setActiveTab('flashcards')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-                    activeTab === 'flashcards'
-                      ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>Flashcard</span>
-                  <span className="px-1.5 py-0.5 rounded-full text-[10px] leading-none font-bold bg-indigo-50 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300">
-                    {flashcardCount}
-                  </span>
-                </button>
-                <button
-                  onClick={() => setActiveTab('summary')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-                    activeTab === 'summary'
-                      ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  <span>Tóm Tắt</span>
-                  {summaryCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] leading-none font-bold bg-slate-200/80 dark:bg-slate-600/70 text-slate-600 dark:text-slate-200">
-                      {summaryCount}
-                    </span>
-                  )}
-                </button>
-              </nav>
-
-              {/* Linh vật động + Chuỗi ngày học liên tiếp (nằm bên trái nút Sáng/Tối) */}
+            {/* Right Controls: Animated Mascot Streak, Theme Switcher, Home (Welcome) */}
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               <button
+                type="button"
                 onClick={() => setShowStreakModal(true)}
                 title={`Chuỗi ${streak.current} ngày liên tiếp • ${activeMascotMeta.fullName}`}
                 aria-label={`Chuỗi học tập ${streak.current} ngày liên tiếp`}
-                className={`px-2 py-1 rounded-xl text-xs font-extrabold tabular-nums flex items-center gap-1 transition active:scale-95 cursor-pointer border ${mascotPillCls}`}
+                className={`px-2 py-1.5 rounded-xl text-xs font-extrabold tabular-nums flex items-center gap-1 min-h-[36px] transition active:scale-95 cursor-pointer border ${mascotPillCls}`}
               >
                 <FlameMascot
                   mascot={mascotId}
                   streak={streak.current}
-                  className="w-5 h-5"
+                  className="w-4.5 h-4.5"
                   celebrate={flameCelebrate}
                 />
                 <span>{streak.current}</span>
               </button>
 
-              {/* Theme Switcher Button (Sáng / Tối) */}
               <button
+                type="button"
                 onClick={handleToggleTheme}
                 title={currentThemeMeta.nextLabel}
                 aria-label={currentThemeMeta.nextLabel}
-                className="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 cursor-pointer bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700/80"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-stitch-low dark:bg-[#1e293b] hover:bg-stitch-container dark:hover:bg-slate-700 text-stitch-muted dark:text-slate-200 border border-slate-200/60 dark:border-slate-700/80 text-xs font-semibold min-h-[36px] transition active:scale-95 cursor-pointer whitespace-nowrap"
               >
-                <ThemeIcon className="w-3.5 h-3.5 text-amber-500 dark:text-indigo-400 shrink-0" />
-                <span>{currentThemeMeta.label}</span>
+                <ThemeActionIcon className="w-3.5 h-3.5 text-stitch-muted dark:text-amber-400 shrink-0" />
+                <span>{currentThemeMeta.actionLabel}</span>
               </button>
 
-              {/* Delete Action (ẩn hoàn toàn trong chế độ Chia sẻ chỉ-xem) */}
-              {!isSharedMode && userId && (
-                <button
-                  onClick={() => setShowDeleteConfirm(true)}
-                  title="Xóa bài học hoặc xóa toàn bộ học liệu"
-                  aria-label="Xóa học liệu"
-                  className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/70 dark:border-rose-500/25 transition active:scale-95 flex items-center gap-1 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Xóa</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowWelcome(true);
+                  window.scrollTo?.({ top: 0, behavior: 'smooth' });
+                }}
+                title="Về trang chào mừng"
+                aria-label="Về trang chào mừng"
+                className="w-9 h-9 rounded-xl flex items-center justify-center bg-stitch-low dark:bg-[#1e293b] hover:bg-stitch-container dark:hover:bg-slate-700 text-stitch-muted dark:text-slate-200 border border-slate-200/60 dark:border-slate-700/80 transition active:scale-95 cursor-pointer"
+              >
+                <Home className="w-4 h-4" />
+              </button>
             </div>
           </div>
 
-          {/* Mobile Segmented Tab Bar (2 Spacious Tabs) */}
-          <nav className="md:hidden mt-2.5 grid grid-cols-2 gap-1.5 bg-slate-100/90 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
+          {/* 3-Tab Segmented Control Bar */}
+          <nav
+            aria-label="Điều hướng chính"
+            className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-stitch-low dark:bg-[#1e293b]"
+          >
             <button
+              type="button"
               onClick={() => setActiveTab('flashcards')}
-              className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+              className={`py-2 px-2 rounded-lg text-[13px] transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 activeTab === 'flashcards'
-                  ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-xs ring-1 ring-slate-200/70 dark:ring-slate-600/60'
-                  : 'text-slate-600 dark:text-slate-400 active:bg-white/60 dark:active:bg-slate-700/50'
+                  ? 'bg-stitch-card dark:bg-slate-900 text-stitch-primary dark:text-indigo-300 font-semibold shadow-2xs'
+                  : 'text-stitch-muted dark:text-slate-400 font-medium hover:text-stitch-ink dark:hover:text-slate-200'
               }`}
             >
-              <Layers className="w-3.5 h-3.5 shrink-0" />
               <span>Flashcard</span>
               <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] leading-none font-bold shrink-0 ${
+                className={`px-1.5 py-0.5 rounded-full text-[11px] leading-none font-bold tabular-nums ${
                   activeTab === 'flashcards'
-                    ? 'bg-indigo-50 dark:bg-indigo-500/25 text-indigo-600 dark:text-indigo-300'
-                    : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                    ? 'bg-stitch-primary-fixed dark:bg-indigo-500/30 text-stitch-on-primary-fixed dark:text-indigo-200'
+                    : 'bg-stitch-high dark:bg-slate-700 text-stitch-muted dark:text-slate-300'
                 }`}
               >
                 {flashcardCount}
               </span>
             </button>
+
             <button
+              type="button"
               onClick={() => setActiveTab('summary')}
-              className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+              className={`py-2 px-2 rounded-lg text-[13px] transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 activeTab === 'summary'
-                  ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-xs ring-1 ring-slate-200/70 dark:ring-slate-600/60'
-                  : 'text-slate-600 dark:text-slate-400 active:bg-white/60 dark:active:bg-slate-700/50'
+                  ? 'bg-stitch-card dark:bg-slate-900 text-stitch-primary dark:text-indigo-300 font-semibold shadow-2xs'
+                  : 'text-stitch-muted dark:text-slate-400 font-medium hover:text-stitch-ink dark:hover:text-slate-200'
               }`}
             >
-              <BookOpen className="w-3.5 h-3.5 shrink-0" />
               <span>Tóm tắt</span>
               {summaryCount > 0 && (
                 <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] leading-none font-bold shrink-0 ${
+                  className={`px-1.5 py-0.5 rounded-full text-[11px] leading-none font-bold tabular-nums ${
                     activeTab === 'summary'
-                      ? 'bg-indigo-50 dark:bg-indigo-500/25 text-indigo-600 dark:text-indigo-300'
-                      : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                      ? 'bg-stitch-primary-fixed dark:bg-indigo-500/30 text-stitch-on-primary-fixed dark:text-indigo-200'
+                      : 'bg-stitch-high dark:bg-slate-700 text-stitch-muted dark:text-slate-300'
                   }`}
                 >
                   {summaryCount}
                 </span>
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('report')}
+              className={`py-2 px-2 rounded-lg text-[13px] transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                activeTab === 'report'
+                  ? 'bg-stitch-card dark:bg-slate-900 text-stitch-primary dark:text-indigo-300 font-semibold shadow-2xs'
+                  : 'text-stitch-muted dark:text-slate-400 font-medium hover:text-stitch-ink dark:hover:text-slate-200'
+              }`}
+            >
+              <span>Báo cáo</span>
+              {totalDueAllLessons > 0 && (
+                <span
+                  className="w-2 h-2 rounded-full bg-amber-500 shrink-0"
+                  title={`${totalDueAllLessons} thẻ đến hạn ôn`}
+                />
+              )}
+            </button>
           </nav>
         </div>
       </header>
 
-      {/* Main Container */}
-      <main className="max-w-4xl mx-auto px-3.5 sm:px-5 py-4 sm:py-7 flex-1 w-full">
+      {/* Main Content Canvas */}
+      <main className="max-w-xl mx-auto px-4 pt-4 pb-6 space-y-4 flex-1 w-full">
         {toast && (
           <div
-            className={`mb-4 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center justify-between gap-2 border ${
+            className={`px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center justify-between gap-2 border ${
               toast.type === 'success'
-                ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300'
+                ? 'bg-[#ecfdf5] dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300'
                 : toast.type === 'error'
                 ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300'
-                : 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800/60 text-indigo-700 dark:text-indigo-300'
+                : 'bg-stitch-low dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800/60 text-stitch-primary dark:text-indigo-300'
             }`}
           >
             <span>{toast.text}</span>
-            <button onClick={() => setToast(null)} className="opacity-70 hover:opacity-100 p-0.5 cursor-pointer">
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              className="opacity-70 hover:opacity-100 p-0.5 cursor-pointer"
+            >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
 
         {loading && (
-          <div className="p-3 mb-4 bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-800/60 text-indigo-700 dark:text-indigo-300 text-xs font-medium rounded-xl text-center">
+          <div className="p-3 bg-stitch-low dark:bg-indigo-950/50 border border-indigo-200/70 dark:border-indigo-800/60 text-stitch-primary dark:text-indigo-300 text-xs font-medium rounded-xl text-center">
             Đang tải dữ liệu học tập...
           </div>
         )}
 
-        {/* Banner tiêu đề bài giảng + Bộ chọn từng bài + Nút Chia sẻ */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-indigo-900 via-indigo-950 to-slate-900 dark:from-indigo-950 dark:via-slate-900 dark:to-slate-900 text-white rounded-2xl p-4 sm:p-6 mb-5 sm:mb-7 shadow-md shadow-indigo-950/10 dark:shadow-none border border-indigo-800/40 dark:border-slate-800">
-          <div className="pointer-events-none absolute -top-14 -right-14 w-40 h-40 rounded-full bg-indigo-500/20 blur-2xl" />
-
-          <div className="relative space-y-3">
-            {/* Hàng trên: Badge + Nút Chia sẻ lớp học */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                {isSharedMode ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-200 bg-emerald-500/20 border border-emerald-400/30 px-2.5 py-0.5 rounded-full">
-                    <Users className="w-3 h-3 shrink-0" />
-                    <span>Bộ thẻ chia sẻ • Chỉ ôn tập</span>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-indigo-200 bg-white/10 border border-white/10 px-2.5 py-0.5 rounded-full">
-                    Chủ đề đang học
-                  </span>
-                )}
-              </div>
-
-              {flashcardCount > 0 && (
-                <button
-                  onClick={handleCreateShare}
-                  disabled={sharingLoading}
-                  className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold bg-white/12 hover:bg-white/20 active:scale-95 text-indigo-100 border border-white/15 transition cursor-pointer disabled:opacity-60"
-                  title="Tạo link chia sẻ chế độ chỉ-xem"
-                >
-                  <Share2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{sharingLoading ? 'Đang tạo...' : 'Chia sẻ'}</span>
-                </button>
-              )}
-            </div>
-
-            {/* Tiêu đề bài đang học */}
-            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-2.5">
-              <div className="min-w-0">
-                <h2 className="text-[17px] sm:text-2xl font-bold sm:font-extrabold text-white leading-snug tracking-tight break-words">
-                  {activeDeck.title}
-                </h2>
-                {/* Thống kê SRS nhỏ gọn */}
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-indigo-200/90 mt-2">
-                  <span>{flashcardCount} thẻ</span>
-                  <span className="opacity-50">•</span>
-                  <span className="text-emerald-300 font-medium">Đã thuộc: {srsSummary.mastered}</span>
-                  <span className="text-amber-300 font-medium">Đang nhớ: {srsSummary.learning}</span>
-                  <span className="text-slate-300">Mới: {srsSummary.fresh}</span>
-                  {srsSummary.due > 0 && (
-                    <span className="bg-amber-400/20 text-amber-200 border border-amber-300/30 px-2 py-0.5 rounded-full font-semibold">
-                      ⏰ {srsSummary.due} thẻ đến hạn
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {reviewStats && (
-                <div className="bg-white/10 backdrop-blur-sm border border-white/15 rounded-xl px-3 py-1.5 text-xs shrink-0 self-start sm:self-end">
-                  <span className="text-indigo-200/90 text-[10px]">Lượt vừa qua:</span>
-                  <p className="font-bold text-emerald-300 text-xs">
-                    {reviewStats.known}/{reviewStats.total} ({Math.round((reviewStats.known / reviewStats.total) * 100)}%)
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Bộ chọn từng bài học riêng biệt (chỉ hiện khi có từ 2 bài trở lên) */}
-            {lessons.length > 1 && (
-              <div className="pt-2 border-t border-white/10">
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span className="text-[11px] font-semibold text-indigo-200/85">
-                    Chọn bài ôn tập ({lessons.length} bài):
-                  </span>
-                  {!isSharedMode && activeDeck.isSingleLesson && (
-                    <button
-                      onClick={() => setShowDeleteConfirm(true)}
-                      className="text-[11px] text-rose-300 hover:text-rose-200 font-medium inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                      <span>Xóa bài này</span>
-                    </button>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-0.5 px-0.5">
-                  <button
-                    onClick={() => {
-                      setSelectedLessonId('all');
-                      setReviewStats(null);
-                    }}
-                    className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer border ${
-                      selectedLessonId === 'all'
-                        ? 'bg-white text-indigo-950 border-white shadow-xs'
-                        : 'bg-white/10 hover:bg-white/15 text-indigo-100 border-white/10'
-                    }`}
-                  >
-                    Tất cả ({lessons.reduce((sum, l) => sum + (l.flashcards?.length || 0), 0)})
-                  </button>
-                  {lessons.map((l, idx) => {
-                    const isSelected = String(selectedLessonId) === String(l.lesson_id);
-                    const shortName = l.title && l.title.length > 26
-                      ? `${l.title.slice(0, 26)}…`
-                      : (l.title || `Bài ${idx + 1}`);
-                    return (
-                      <button
-                        key={l.lesson_id || idx}
-                        onClick={() => {
-                          setSelectedLessonId(l.lesson_id);
-                          setReviewStats(null);
-                        }}
-                        title={l.title}
-                        className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer border max-w-[210px] truncate ${
-                          isSelected
-                            ? 'bg-white text-indigo-950 border-white shadow-xs'
-                            : 'bg-white/10 hover:bg-white/15 text-indigo-100 border-white/10'
-                        }`}
-                      >
-                        {idx + 1}. {shortName} ({l.flashcards?.length || 0})
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Nội dung theo Tab */}
-        {activeTab === 'upload' && (
-          <UploadSection onUploadSuccess={handleUploadSuccess} />
+        {/* Lesson Hero Card hiển thị ở tab Flashcard và Tóm tắt */}
+        {(activeTab === 'flashcards' || activeTab === 'summary') && lessons.length > 0 && (
+          <LessonHeroCard
+            activeDeck={activeDeck}
+            lessons={lessons}
+            selectedLessonId={selectedLessonId}
+            onSelectLesson={handleSelectLesson}
+            srsSummary={srsSummary}
+            reviewStats={reviewStats}
+            isSharedMode={isSharedMode}
+            sharingLoading={sharingLoading}
+            onCreateShare={handleCreateShare}
+            onRequestDelete={() => setShowDeleteConfirm(true)}
+          />
         )}
 
-        {activeTab === 'flashcards' && (
+        {/* Trạng thái chưa có bài học nào */}
+        {(activeTab === 'flashcards' || activeTab === 'summary') && lessons.length === 0 && !loading && (
+          <div className="bg-stitch-card dark:bg-[#1e293b] rounded-2xl p-6 hairline-card text-center space-y-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-stitch-primary-fixed dark:bg-indigo-500/20 text-stitch-primary dark:text-indigo-300 flex items-center justify-center mx-auto">
+              <Send className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-[17px] font-bold text-stitch-ink dark:text-slate-100">
+                Bạn chưa có bộ học liệu nào
+              </h2>
+              <p className="text-[13px] text-stitch-muted dark:text-slate-400 leading-relaxed">
+                Hãy gửi slide PDF, ảnh chụp bảng hoặc ghi âm bài giảng vào Bot Telegram — AI sẽ tự tạo Flashcard và Tóm tắt cho bạn ngay lập tức.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (window.Telegram?.WebApp?.openTelegramLink) {
+                  window.Telegram.WebApp.openTelegramLink(TELEGRAM_BOT_URL);
+                } else {
+                  window.open(TELEGRAM_BOT_URL, '_blank', 'noopener,noreferrer');
+                }
+              }}
+              className="w-full py-3 px-4 rounded-xl bg-stitch-indigo hover:bg-stitch-primary text-white text-[13.5px] font-semibold flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer"
+            >
+              <Send className="w-4 h-4 shrink-0" />
+              <span>Mở Bot Telegram gửi tài liệu</span>
+            </button>
+          </div>
+        )}
+
+        {activeTab === 'flashcards' && lessons.length > 0 && (
           <FlashcardSection
-            key={activeDeck.id}
+            key={`${activeDeck.id}_${focusSessionKey}`}
             cards={activeDeck.flashcards}
             mcqs={activeDeck.mcqs}
             srsProgress={srsProgress}
+            focusCardIds={focusCardIds}
+            focusSessionKey={focusSessionKey}
+            onClearFocus={() => setFocusCardIds(null)}
             onCardReview={handleCardReview}
             onReviewFinish={(st) => setReviewStats(st)}
           />
         )}
 
-        {activeTab === 'summary' && (
-          <div className="max-w-2xl mx-auto bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 md:p-7 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
-            <div className="flex items-center gap-2.5 pb-1">
-              <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                <BookOpen className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 tracking-tight">
-                  Tóm Tắt Cốt Lõi Bài Giảng
-                </h3>
-                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
-                  Đọc nhanh ý chính trước khi luyện Flashcard
-                </p>
-              </div>
-            </div>
+        {activeTab === 'summary' && lessons.length > 0 && (
+          <SummarySection
+            summary={activeDeck.summary}
+            flashcardCount={flashcardCount}
+            onStartFlashcards={() => setActiveTab('flashcards')}
+          />
+        )}
 
-            {activeDeck.summary.length > 0 ? (
-              <div className="space-y-3">
-                {activeDeck.summary.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3.5 sm:p-4 bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 rounded-xl space-y-2.5"
-                  >
-                    <div className="flex items-start gap-2.5">
-                      <span className="w-5.5 h-5.5 rounded-md bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
-                        {idx + 1}
-                      </span>
-                      <p className="text-slate-800 dark:text-slate-100 font-medium text-[13.5px] sm:text-sm leading-relaxed">
-                        {item.text}
-                      </p>
-                    </div>
-                    {item.quote && (
-                      <div className="ml-8 border-l-2 border-indigo-400 dark:border-indigo-500 pl-3 text-xs text-slate-500 dark:text-slate-400 italic leading-relaxed">
-                        "{item.quote}"
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-6">
-                Chưa có nội dung tóm tắt cho bài học này.
-              </p>
-            )}
-
-            {flashcardCount > 0 && (
-              <div className="pt-2">
-                <button
-                  onClick={() => setActiveTab('flashcards')}
-                  className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-semibold text-sm rounded-xl transition flex items-center justify-center gap-2 cursor-pointer shadow-xs"
-                >
-                  <span>Bắt đầu ôn {flashcardCount} thẻ Flashcard</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-          </div>
+        {activeTab === 'report' && (
+          <ReportSection
+            lessons={lessons}
+            srsProgress={srsProgress}
+            streak={streak}
+            last7Days={last7Days}
+            mascotId={mascotId}
+            onOpenStreakModal={() => setShowStreakModal(true)}
+            onStudyLesson={handleStudyLessonFromReport}
+          />
         )}
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-slate-200/80 dark:border-slate-800/90 bg-white/80 dark:bg-slate-900/70 py-3.5 px-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-center text-[11px] sm:text-xs text-slate-400 dark:text-slate-500 transition-colors duration-200">
-        Trợ Lý Học Tập Telegram Bot & Google Gemini AI
+      {/* Subtle Footer */}
+      <footer className="py-4 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-[12px] text-stitch-muted dark:text-slate-400 transition-colors duration-200 space-y-1">
+        <p>Trợ Lý Học Tập Telegram Bot &amp; Google Gemini AI</p>
+        <button
+          type="button"
+          onClick={() => {
+            setShowWelcome(true);
+            window.scrollTo?.({ top: 0, behavior: 'smooth' });
+          }}
+          className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-stitch-primary dark:text-indigo-400 hover:underline cursor-pointer"
+        >
+          <Home className="w-3.5 h-3.5" />
+          <span>Về trang chào mừng</span>
+        </button>
       </footer>
 
-      {/* Modal Chuỗi Ngày Học & Chọn Linh Vật Đồng Hành */}
-      {showStreakModal && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setShowStreakModal(false)}
-        >
-          <div
-            className="w-full max-w-sm max-h-[90vh] overflow-y-auto no-scrollbar bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between">
-              <div>
-                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${mascotPillCls}`}>
-                  Cấp {flameTier.level} • {flameTier.name}
-                </span>
-                <h3 className="text-lg font-extrabold text-slate-900 dark:text-slate-50 mt-1.5">
-                  Chuỗi Ngày Học Tập
-                </h3>
-              </div>
-              <button
-                onClick={() => setShowStreakModal(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Trung tâm Linh vật lớn đang hoạt ảnh + số ngày */}
-            <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 rounded-2xl p-3.5 flex items-center gap-3.5">
-              <FlameMascot mascot={mascotId} streak={streak.current} className="w-16 h-16" />
-              <div className="min-w-0">
-                <div className="text-3xl font-extrabold text-slate-900 dark:text-white leading-none tabular-nums">
-                  {streak.current} <span className="text-sm font-bold text-slate-500 dark:text-slate-400">ngày</span>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Kỷ lục cao nhất: <b className="text-slate-800 dark:text-slate-200">{streak.best} ngày</b>
-                </p>
-                {flameTier.nextTarget ? (
-                  <p className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold mt-1">
-                    Còn {Math.max(1, flameTier.nextTarget - streak.current)} ngày lên {flameTier.nextName}
-                  </p>
-                ) : (
-                  <p className="text-[11px] text-sky-600 dark:text-sky-400 font-semibold mt-1">
-                    Bạn đã đạt cấp tối thượng!
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Lịch 7 ngày gần nhất */}
-            <div>
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
-                7 ngày gần nhất
-              </div>
-              <div className="grid grid-cols-7 gap-1.5">
-                {last7Days.map((day) => (
-                  <div
-                    key={day.key}
-                    className={`flex flex-col items-center py-2 px-1 rounded-xl border text-center ${
-                      day.active
-                        ? `${mascotPillCls} font-bold`
-                        : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200/70 dark:border-slate-800 text-slate-400 dark:text-slate-500'
-                    } ${day.isToday ? 'ring-2 ring-indigo-500/40' : ''}`}
-                  >
-                    <span className="text-[10px] font-semibold">{day.label}</span>
-                    <span className="mt-1 text-xs leading-none">
-                      {day.active ? '🔥' : day.dayNum}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Mục nhỏ chọn Linh vật đồng hành */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Linh vật đồng hành
-                </span>
-                <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
-                  {activeMascotMeta.fullName}
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {MASCOT_OPTIONS.map((item) => {
-                  const isSelected = mascotId === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleSelectMascot(item.id)}
-                      className={`flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-xl border transition active:scale-95 cursor-pointer ${
-                        isSelected
-                          ? 'bg-indigo-50/90 dark:bg-indigo-500/15 border-indigo-500 ring-2 ring-indigo-500/25 text-indigo-700 dark:text-indigo-300'
-                          : 'bg-slate-50/80 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700/70 hover:border-indigo-400/60 text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      <FlameMascot mascot={item.id} streak={streak.current} className="w-8 h-8" />
-                      <span className="text-[11px] font-semibold leading-none truncate max-w-full">
-                        {item.name}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <button
-              onClick={() => setShowStreakModal(false)}
-              className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs sm:text-sm rounded-xl transition cursor-pointer"
-            >
-              Tiếp tục giữ lửa hôm nay!
-            </button>
-          </div>
-        </div>
-      )}
+      {renderStreakModal()}
 
       {/* Modal Chia Sẻ Bộ Thẻ */}
       {shareModal && (
@@ -1237,24 +1332,25 @@ export default function App() {
           onClick={() => setShareModal(null)}
         >
           <div
-            className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xl space-y-4"
+            className="w-full max-w-sm bg-stitch-card dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded-2xl p-5 shadow-xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-stitch-primary-fixed dark:bg-indigo-500/20 text-stitch-primary dark:text-indigo-300 flex items-center justify-center shrink-0">
                   <Users className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-50">
+                  <h3 className="text-base font-bold text-stitch-ink dark:text-slate-50">
                     Chia sẻ bộ thẻ
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                  <p className="text-xs text-stitch-muted dark:text-slate-400 mt-0.5 leading-relaxed">
                     {shareModal.title} ({shareModal.cardCount} thẻ)
                   </p>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setShareModal(null)}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
               >
@@ -1262,27 +1358,25 @@ export default function App() {
               </button>
             </div>
 
-            <div className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5">
+            <div className="bg-stitch-low dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 rounded-xl p-2.5">
               <input
                 type="text"
                 readOnly
                 value={shareModal.shareUrl}
                 onFocus={(e) => e.target.select()}
-                className="w-full bg-transparent text-xs text-slate-700 dark:text-slate-200 font-mono focus:outline-none"
+                className="w-full bg-transparent text-xs text-stitch-ink dark:text-slate-200 font-mono focus:outline-none"
               />
             </div>
 
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              {shareModal.isDemo
-                ? 'Đang ở chế độ xem trước (chưa kết nối Backend có bài học thật). Khi chạy qua start-bot.bat và gửi tài liệu vào Telegram Bot, hệ thống sẽ tự sinh link chỉ-xem riêng (?share=...) cho bài học của bạn.'
-                : 'Link ở chế độ chỉ xem & ôn tập. Bạn bè có thể ôn thoải mái mà không thể chỉnh sửa hay xóa dữ liệu gốc của bạn.'}
+            <p className="text-[11px] text-stitch-muted dark:text-slate-400 leading-relaxed">
+              Link ở chế độ chỉ xem &amp; ôn tập. Bạn bè có thể ôn thoải mái mà không thể chỉnh sửa hay xóa dữ liệu gốc của bạn.
             </p>
 
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={handleCopyShareUrl}
-                className="py-2.5 px-3 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition flex items-center justify-center gap-1.5 cursor-pointer"
+                className="py-2.5 px-3 rounded-xl text-xs font-semibold bg-stitch-indigo hover:bg-stitch-primary text-white transition flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 {copiedShare ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedShare ? 'Đã sao chép' : 'Sao chép link'}</span>
@@ -1300,14 +1394,14 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal xác nhận xóa bài học / xóa toàn bộ */}
-      {showDeleteConfirm && !isSharedMode && (
+      {/* Modal xác nhận xóa riêng bài học đang chọn */}
+      {showDeleteConfirm && !isSharedMode && userId && activeDeck.isSingleLesson && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setShowDeleteConfirm(false)}
         >
           <div
-            className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xl space-y-4"
+            className="w-full max-w-sm bg-stitch-card dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded-2xl p-5 shadow-xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3">
@@ -1315,40 +1409,30 @@ export default function App() {
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-50">
-                  Xóa học liệu?
+                <h3 className="text-base font-bold text-stitch-ink dark:text-slate-50">
+                  Xóa bài học này?
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  {activeDeck.isSingleLesson && lessons.length > 1
-                    ? `Bạn muốn xóa riêng bài "${activeDeck.title}" hay xóa toàn bộ ${lessons.length} bài?`
-                    : 'Hành động này sẽ xóa các thẻ ôn tập hiện tại trên máy chủ và không thể hoàn tác.'}
+                <p className="text-xs text-stitch-muted dark:text-slate-400 mt-1 leading-relaxed">
+                  Bạn muốn xóa riêng bài &ldquo;{activeDeck.title}&rdquo;? Hành động này không thể hoàn tác.
                 </p>
               </div>
             </div>
 
-            <div className="space-y-2 pt-1">
-              {activeDeck.isSingleLesson && lessons.length > 1 && (
-                <button
-                  onClick={confirmDeleteSingleLesson}
-                  className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white transition cursor-pointer"
-                >
-                  Xóa riêng bài đang chọn
-                </button>
-              )}
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  onClick={() => setShowDeleteConfirm(false)}
-                  className="py-2.5 px-3 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer"
-                >
-                  Hủy bỏ
-                </button>
-                <button
-                  onClick={confirmDeleteAll}
-                  className="py-2.5 px-3 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer"
-                >
-                  Xóa toàn bộ
-                </button>
-              </div>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(false)}
+                className="py-2.5 px-3 rounded-xl text-xs font-semibold bg-stitch-low hover:bg-stitch-container dark:bg-slate-800 dark:hover:bg-slate-700 text-stitch-ink dark:text-slate-200 transition cursor-pointer"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteSingleLesson}
+                className="py-2.5 px-3 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer"
+              >
+                Xóa bài này
+              </button>
             </div>
           </div>
         </div>

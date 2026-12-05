@@ -9,6 +9,15 @@ const DB_BACKUP_FILE = `${DB_FILE}.bak`;
 
 // Hàng đợi ghi tuần tự (mutex trong tiến trình) tránh race condition khi nhiều user gửi bài cùng lúc
 let writeQueue = Promise.resolve();
+// Bộ nhớ đệm đọc DB kết hợp kiểm tra mtime để giảm I/O đĩa khi nhiều request gọi đồng thời
+let cachedDB = null;
+let cachedMtimeMs = -1;
+
+function cloneDB(data) {
+  return typeof structuredClone === 'function'
+    ? structuredClone(data)
+    : JSON.parse(JSON.stringify(data));
+}
 
 function runSerialized(task) {
   const next = writeQueue.then(task, task);
@@ -55,28 +64,45 @@ function normalizeDB(parsed) {
 
 async function readDBInternal() {
   await ensureDB();
-  const raw = await fs.readFile(DB_FILE, 'utf-8');
   try {
-    return normalizeDB(JSON.parse(raw));
+    const st = await fs.stat(DB_FILE);
+    if (cachedDB && st.mtimeMs === cachedMtimeMs) {
+      return cloneDB(cachedDB);
+    }
+    const raw = await fs.readFile(DB_FILE, 'utf-8');
+    const parsed = normalizeDB(JSON.parse(raw));
+    cachedDB = cloneDB(parsed);
+    cachedMtimeMs = st.mtimeMs;
+    return parsed;
   } catch (err) {
     console.error('[DB] Lỗi đọc JSON chính, thử khôi phục từ bản backup:', err.message);
     try {
       const backupRaw = await fs.readFile(DB_BACKUP_FILE, 'utf-8');
       const restored = normalizeDB(JSON.parse(backupRaw));
       await atomicWriteFile(DB_FILE, JSON.stringify(restored, null, 2));
+      const st = await fs.stat(DB_FILE).catch(() => null);
+      cachedDB = cloneDB(restored);
+      cachedMtimeMs = st ? st.mtimeMs : -1;
       return restored;
     } catch {
       // ignore backup failure
     }
-    return emptyDB();
+    const empty = emptyDB();
+    cachedDB = cloneDB(empty);
+    cachedMtimeMs = -1;
+    return empty;
   }
 }
 
 async function writeDBInternal(data) {
   await ensureDB();
-  const serialized = JSON.stringify(normalizeDB(data), null, 2);
+  const normalized = normalizeDB(data);
+  const serialized = JSON.stringify(normalized, null, 2);
   await fs.copyFile(DB_FILE, DB_BACKUP_FILE).catch(() => {});
   await atomicWriteFile(DB_FILE, serialized);
+  const st = await fs.stat(DB_FILE).catch(() => null);
+  cachedDB = cloneDB(normalized);
+  cachedMtimeMs = st ? st.mtimeMs : -1;
 }
 
 export async function readDB() {
@@ -86,6 +112,22 @@ export async function readDB() {
 
 export async function writeDB(data) {
   return runSerialized(() => writeDBInternal(data));
+}
+
+export async function updateUserProfile(userId, userName = '') {
+  const cleanName = typeof userName === 'string' ? userName.trim() : '';
+  if (!cleanName) return null;
+  return runSerialized(async () => {
+    const db = await readDBInternal();
+    const key = String(userId);
+    if (!db.users[key]) return null;
+    if (db.users[key].userName !== cleanName) {
+      db.users[key].userName = cleanName;
+      db.users[key].updated_at = new Date().toISOString();
+      await writeDBInternal(db);
+    }
+    return db.users[key].userName;
+  });
 }
 
 export async function getUserData(userId) {
@@ -106,13 +148,15 @@ export async function saveUserData(userId, userObj) {
   });
 }
 
-export async function appendStudyMaterial(userId, newLesson) {
+export async function appendStudyMaterial(userId, newLesson, userName = '') {
   return runSerialized(async () => {
     const db = await readDBInternal();
     const key = String(userId);
+    const cleanName = typeof userName === 'string' ? userName.trim() : '';
     if (!db.users[key]) {
       db.users[key] = {
         userId: key,
+        userName: cleanName,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
         remindersEnabled: true,
@@ -126,6 +170,9 @@ export async function appendStudyMaterial(userId, newLesson) {
     }
 
     const user = db.users[key];
+    if (cleanName) {
+      user.userName = cleanName;
+    }
     if (!user.srsProgress || typeof user.srsProgress !== 'object') {
       user.srsProgress = {};
     }
@@ -175,6 +222,32 @@ export async function deleteLesson(userId, lessonId) {
       }
     }
 
+    // Dọn hoặc đồng bộ lại các link chia sẻ liên quan đến bài đã xóa
+    if (db.shares && typeof db.shares === 'object') {
+      for (const [code, entry] of Object.entries(db.shares)) {
+        if (String(entry.ownerId) !== key) continue;
+        if (String(entry.scopeLessonId) === String(lessonId) || user.lessons.length === 0) {
+          delete db.shares[code];
+        } else if (String(entry.scopeLessonId) === 'all') {
+          const cleanLessons = user.lessons.map((l) => ({
+            lesson_id: l.lesson_id,
+            title: l.title,
+            created_at: l.created_at,
+            summary: l.summary || [],
+            flashcards: l.flashcards || [],
+            mcqs: l.mcqs || []
+          }));
+          entry.lessons = cleanLessons;
+          entry.flashcards = cleanLessons.flatMap((l) => l.flashcards);
+          entry.mcqs = cleanLessons.flatMap((l) => l.mcqs);
+          entry.title = cleanLessons.length > 1
+            ? `Bộ Học Liệu Chung (${cleanLessons.length} bài)`
+            : (cleanLessons[0]?.title || 'Bộ Học Liệu Chia Sẻ');
+          entry.updated_at = new Date().toISOString();
+        }
+      }
+    }
+
     user.updated_at = new Date().toISOString();
     await writeDBInternal(db);
     return user;
@@ -187,6 +260,14 @@ export async function deleteUserData(userId) {
     const key = String(userId);
     if (db.users[key]) {
       delete db.users[key];
+      // Gỡ toàn bộ link chia sẻ mồ côi của user đã xóa dữ liệu
+      if (db.shares && typeof db.shares === 'object') {
+        for (const [code, entry] of Object.entries(db.shares)) {
+          if (String(entry.ownerId) === key) {
+            delete db.shares[code];
+          }
+        }
+      }
       await writeDBInternal(db);
       return true;
     }
@@ -223,13 +304,29 @@ function computeNextSrsState(prev = {}, isCorrect, nowMs = Date.now()) {
     }
   }
 
+  const nextCorrect = prevCorrect + (isCorrect ? 1 : 0);
+  const nextWrong = prevWrong + (isCorrect ? 0 : 1);
+  const reviewedAtIso = new Date(nowMs).toISOString();
+  const dueAtIso = new Date(nowMs + intervalMs).toISOString();
+  const prevHistory = Array.isArray(prev.history) ? prev.history : [];
+  const history = [
+    ...prevHistory.slice(-59),
+    { at: reviewedAtIso, ok: isCorrect ? 1 : 0 }
+  ];
+
   return {
     level,
     streak,
-    correctCount: prevCorrect + (isCorrect ? 1 : 0),
-    wrongCount: prevWrong + (isCorrect ? 0 : 1),
-    lastReviewedAt: new Date(nowMs).toISOString(),
-    nextReviewAt: new Date(nowMs + intervalMs).toISOString()
+    correctCount: nextCorrect,
+    wrongCount: nextWrong,
+    reviewed_count: nextCorrect + nextWrong,
+    wrong_count: nextWrong,
+    lastReviewedAt: reviewedAtIso,
+    reviewed_at: reviewedAtIso,
+    nextReviewAt: dueAtIso,
+    due_at: dueAtIso,
+    needs_review: !isCorrect || nextWrong >= 2,
+    history
   };
 }
 
@@ -238,19 +335,25 @@ export async function recordCardReview(userId, cardId, isCorrect) {
     const db = await readDBInternal();
     const key = String(userId);
     const user = db.users[key];
-    if (!user) return null;
+    if (!user) return { ok: false, reason: 'USER_NOT_FOUND' };
+
+    const cKey = String(cardId).trim();
+    const allCards = Array.isArray(user.allFlashcards) ? user.allFlashcards : [];
+    const cardExists = allCards.some((c) => String(c.id) === cKey);
+    if (!cardExists) {
+      return { ok: false, reason: 'CARD_NOT_FOUND' };
+    }
 
     if (!user.srsProgress || typeof user.srsProgress !== 'object') {
       user.srsProgress = {};
     }
 
-    const cKey = String(cardId);
     const nextState = computeNextSrsState(user.srsProgress[cKey], Boolean(isCorrect));
     user.srsProgress[cKey] = nextState;
     user.updated_at = new Date().toISOString();
 
     await writeDBInternal(db);
-    return { cardId: cKey, state: nextState, srsProgress: user.srsProgress };
+    return { ok: true, cardId: cKey, state: nextState, srsProgress: user.srsProgress };
   });
 }
 
@@ -312,6 +415,7 @@ export async function getUsersWithDueCards(nowMs = Date.now(), minCooldownMs = 2
     if (dueCount > 0) {
       dueUsers.push({
         userId: user.userId,
+        userName: user.userName || '',
         dueCount,
         weakCount,
         totalCards: user.allFlashcards.length

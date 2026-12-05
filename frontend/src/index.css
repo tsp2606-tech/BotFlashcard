@@ -1,22 +1,39 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant dark (&:is([data-theme="dark"], [data-theme="dark"] *));
 
 @theme {
-  --font-sans: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --color-stitch-bg: #f8f9ff;
+  --color-stitch-card: #ffffff;
+  --color-stitch-low: #eff4ff;
+  --color-stitch-container: #e5eeff;
+  --color-stitch-high: #dce9ff;
+  --color-stitch-primary: #3525cd;
+  --color-stitch-indigo: #4f46e5;
+  --color-stitch-violet: #7c3aed;
+  --color-stitch-primary-fixed: #e2dfff;
+  --color-stitch-on-primary-fixed: #0f0069;
+  --color-stitch-secondary-fixed: #eaddff;
+  --color-stitch-tertiary-fixed: #ffddb8;
+  --color-stitch-on-tertiary-fixed: #2a1700;
+  --color-stitch-error-container: #ffdad6;
+  --color-stitch-on-error-container: #93000a;
+  --color-stitch-ink: #0b1c30;
+  --color-stitch-muted: #464555;
 }
 
 @layer base {
   html {
     color-scheme: light;
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: #f8f9ff;
+    color: #0b1c30;
   }
 
   html[data-theme="dark"] {
     color-scheme: dark;
     background-color: #0f172a;
-    color: #e2e8f0;
+    color: #f1f5f9;
   }
 
   html,
@@ -25,6 +42,7 @@
     max-width: 100%;
     overflow-x: hidden;
     font-family: var(--font-sans);
+    font-feature-settings: "cv05" 1;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
@@ -63,6 +81,20 @@
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.hairline-card {
+  border: 1px solid rgba(119, 117, 135, 0.18);
+  box-shadow: 0 2px 10px rgba(53, 37, 205, 0.035);
+}
+
+html[data-theme="dark"] .hairline-card {
+  border-color: rgba(51, 65, 85, 0.85);
+  box-shadow: none;
 }
 
 /* Bé Lửa Học Bá — Animation 60fps liên tục */
